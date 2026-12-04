@@ -1,0 +1,40 @@
+# Plugin manifest — spec: docs/architecture/plugin-manifest.md
+schema_version: 1
+name: work-notes
+title: "Work Notes"
+description: "Daily work log: dated bullet points, optional time spent, tags, to-dos that carry over, search and weekly summaries"
+icon: "📝"
+category: tool
+kind: python
+entry: work_notes.server:app
+runtime: data                     # needs Postgres (SqlStore); the light runtime has no DB driver
+tier: 2
+state: [durable]                  # every bullet lives in Postgres (schema work_notes) via SqlStore; never in process memory
+depends_on: []
+requires: []
+order: 84
+enabled_by_default: true
+ai:                               # read-only GETs, so the owner can ask Claude "what did I do this week?"
+  actions:
+    - name: work_summary
+      summary: Show my work log for a date range (what I did each day, time spent per day and per tag, open to-dos); default is this week
+      path: summary
+      inputs:
+        start: {type: string, max_length: 10, description: "first day, YYYY-MM-DD"}
+        end: {type: string, max_length: 10, description: "last day, YYYY-MM-DD"}
+      returns: days with their bullets and minutes, total minutes, minutes per tag, open to-dos
+    - name: search_work_notes
+      summary: Search my work notes and work log by words and/or a #tag, newest first
+      path: search
+      inputs:
+        query: {type: string, max_length: 200, description: "words that must all appear"}
+        tag: {type: string, max_length: 40, description: "a tag without the #"}
+        limit: {type: integer, minimum: 1, maximum: 200, default: 50}
+      returns: matching bullets with their day, kind, minutes and tags
+    - name: work_day
+      summary: Show one day of my work notes (bullets, time spent, to-dos still open from earlier days)
+      path: day/{day}
+      inputs:
+        day: {type: string, max_length: 10, description: "YYYY-MM-DD"}
+      required: [day]
+      returns: the day's bullets, carried-over open to-dos, total minutes

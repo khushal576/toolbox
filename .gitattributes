@@ -1,0 +1,10 @@
+# Keep line endings right on every OS: shell scripts run inside Linux containers/bash (LF), batch files on Windows (CRLF).
+* text=auto
+*.sh text eol=lf
+Dockerfile text eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.whl binary
+*.zip binary
+*.mp3 binary
+*.png binary

@@ -1,0 +1,10 @@
+Toolbox
+Copyright 2026 The Toolbox authors
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product bundles third-party JavaScript/WebAssembly in */ui/vendor/: CodeMirror 6, xterm.js, docx, mammoth,
+marked, turndown (+ GFM plugin), papaparse, yaml, fast-xml-parser, lossless-json, js-beautify, sql-formatter and the
+Ruff formatter (WebAssembly). Each keeps its own license (MIT, BSD-2-Clause or Apache-2.0); their notices are kept inside
+the bundled files. Python packages are
+installed from PyPI at build time under their own licenses (see requirements.txt).

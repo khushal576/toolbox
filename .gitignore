@@ -1,0 +1,72 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Docker
+.dockerignore
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# DataFrame Studio runtime state (saved templates) — not source
+df-studio/data/
+
+# Duck Lab runtime state (uploaded files, DuckDB spill files) — not source
+duck-lab/data/
+
+# Pre-downloaded wheels for offline/slow-network Docker builds — not source
+wheelhouse/
+
+# Local secrets for docker compose (TOOLBOX_DB_PASSWORD, TOOLBOX_S3_* keys, TOOLBOX_DATABASE_URL) — never commit
+.env
+
+# Ops session: backup archives (contain the Vault key!)
+backups/
+.env.before-restore-*
+
+# local TLS-inspection root CAs (certs/README.md)
+certs/*.crt
+certs/*.pem
+
+# downloaded models (scripts/get-ner-model.sh)
+models/
+
+# local SQLite of the MCP server when run outside Docker (roadmap K2) — never commit
+data/mcp_server/
+
+# Ask Claude helper (H1-H5): env backups made by ai-bridge/install.py hold the Vault key + helper token; local test databases
+.env.bak*
+data/lake/
+
+# Optional add-on packs (e.g. the private learning pack) are wired in by a LOCAL compose override — never commit it
+docker-compose.override.yml
+
+# start.sh / start.bat: the wheel download in progress, a zipped copy of wheelhouse/, and the default shared-data folder of a new install
+wheelhouse.new/
+wheelhouse.zip
+toolbox-data/
+
+# local runtime data of a non-Docker run (an empty test Vault was once committed here by mistake)
+data/vault/

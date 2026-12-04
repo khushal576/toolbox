@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Vault Data</title>
+<script>
+// This service has no page of its own any more: loading files and SQL live in Vault → Vault Data
+// (/tools/vault/#data, #data/load). SQL: use Duck Lab.
+location.replace("/tools/vault/#data" + (location.hash === "#load" ? "/load" : ""));
+</script>
+</head>
+<body><p><a href="/tools/vault/#data" target="_top">Open Vault → Vault Data</a></p></body>
+</html>

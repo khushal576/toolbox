@@ -1,0 +1,1353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Subnet Calculator</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #f4f6fb; --surface: #ffffff; --border: #dde1ef;
+    --text: #1c2035; --muted: #6b7180; --accent: #4f5ef0;
+    --net: #4f5ef0; --net-bg: rgba(79,94,240,0.12);
+    --host: #d97706; --host-bg: rgba(217,119,6,0.12);
+    --ok-bg: rgba(21,128,61,0.08); --ok-text: #15803d; --ok-border: rgba(21,128,61,0.3);
+    --err-bg: rgba(220,38,38,0.06); --err-text: #b91c1c; --err-border: rgba(220,38,38,0.3);
+  }
+  body {
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    background: var(--bg); color: var(--text);
+    min-height: 100vh; padding: 24px 20px 60px;
+  }
+  header { max-width: 980px; margin: 0 auto 20px; }
+  header h1 { font-size: 1.5rem; font-weight: 700; letter-spacing: -0.5px; }
+  header h1 span { color: var(--accent); }
+  header p { color: var(--muted); font-size: 0.85rem; margin-top: 2px; }
+
+  .wrap { max-width: 980px; margin: 0 auto; }
+
+  .tabs {
+    display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px;
+    border-bottom: 1px solid var(--border); padding-bottom: 0;
+  }
+  .tab-btn {
+    background: none; border: none; cursor: pointer;
+    padding: 10px 16px; font-size: 0.85rem; font-weight: 600;
+    color: var(--muted); border-bottom: 2px solid transparent;
+    transition: color 0.15s, border-color 0.15s;
+  }
+  .tab-btn:hover { color: var(--text); }
+  .tab-btn.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+  .panel { display: none; }
+  .panel.active { display: block; }
+
+  .card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 10px; padding: 18px; margin-bottom: 16px;
+  }
+  .card h2 { font-size: 1rem; font-weight: 700; margin-bottom: 4px; }
+  .card .hint { font-size: 0.78rem; color: var(--muted); margin-bottom: 12px; line-height: 1.5; }
+
+  label {
+    font-size: 0.78rem; font-weight: 600; text-transform: uppercase;
+    letter-spacing: 0.5px; color: var(--muted); display: block; margin-bottom: 6px;
+  }
+  input[type="text"] {
+    background: var(--bg); color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 7px 10px; font-size: 0.85rem; width: 100%;
+    font-family: 'Cascadia Code', 'Fira Code', 'Courier New', monospace;
+  }
+  input[type="text"]:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  input[type="number"] {
+    background: var(--bg); color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 7px 8px; font-size: 0.85rem; width: 70px;
+  }
+  input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer; }
+
+  .field { margin-bottom: 12px; }
+  .row { display: flex; gap: 14px; flex-wrap: wrap; }
+  .row > .field { flex: 1; min-width: 200px; }
+
+  .prefix-row { display: flex; align-items: center; gap: 10px; }
+  .prefix-row input[type="range"] { flex: 1; }
+  .prefix-label { font-family: monospace; font-weight: 700; color: var(--accent); min-width: 34px; text-align: right; }
+
+  .divider { border-top: 1px dashed var(--border); margin: 16px 0; }
+
+  .msg { font-size: 0.8rem; border-radius: 7px; padding: 9px 12px; margin: 10px 0; display: none; white-space: pre-wrap; }
+  .msg.error { display: block; background: var(--err-bg); color: var(--err-text); border: 1px solid var(--err-border); }
+  .msg.ok    { display: block; background: var(--ok-bg);  color: var(--ok-text);  border: 1px solid var(--ok-border); }
+
+  /* ── Info icons + popover ─────────────────────────────────────────── */
+  .info-icon {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 15px; height: 15px; border-radius: 50%; vertical-align: middle;
+    background: var(--border); color: var(--muted);
+    font-size: 0.65rem; font-weight: 700; cursor: pointer; margin-left: 5px;
+    user-select: none;
+  }
+  .info-icon:hover { background: var(--accent); color: #fff; }
+  .info-popover {
+    position: fixed; max-width: 300px; background: #10131f; color: #d7dcf0;
+    border-radius: 8px; padding: 12px 34px 12px 14px; font-size: 0.78rem;
+    line-height: 1.6; box-shadow: 0 8px 24px rgba(0,0,0,0.3); z-index: 1000;
+    display: none;
+  }
+  .info-popover .t { font-weight: 700; margin-bottom: 5px; color: #fff; font-size: 0.82rem; }
+  .info-popover .close {
+    position: absolute; top: 8px; right: 10px; cursor: pointer;
+    color: #8b93b8; font-size: 0.85rem; line-height: 1;
+  }
+  .info-popover .close:hover { color: #fff; }
+
+  /* ── IP type banner ───────────────────────────────────────────────── */
+  .ip-type-banner {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    background: var(--net-bg); border: 1px solid rgba(79,94,240,0.3);
+    border-radius: 8px; padding: 10px 14px; margin-bottom: 14px; font-size: 0.83rem;
+  }
+  .ip-type-banner.public { background: var(--ok-bg); border-color: var(--ok-border); }
+  .ip-type-banner .label { font-weight: 700; white-space: nowrap; }
+  .ip-type-banner .detail { color: var(--muted); font-size: 0.8rem; }
+
+  /* ── Bit grid ─────────────────────────────────────────────────────── */
+  .bitgrid-label { font-size: 0.72rem; color: var(--muted); margin-bottom: 4px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; }
+  .bitgrid { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 4px; }
+  .octet-group { display: flex; gap: 1px; }
+  .bit {
+    width: 20px; height: 24px; display: flex; align-items: center; justify-content: center;
+    font-family: monospace; font-size: 0.78rem; font-weight: 700;
+    background: var(--host-bg); color: var(--host);
+  }
+  .bit.net { background: var(--net-bg); color: var(--net); }
+  .bit:first-child { border-radius: 4px 0 0 4px; }
+  .bit:last-child { border-radius: 0 4px 4px 0; }
+  .legend { display: flex; gap: 16px; font-size: 0.75rem; color: var(--muted); margin-top: 6px; margin-bottom: 14px; }
+  .legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .legend .swatch { width: 11px; height: 11px; border-radius: 3px; display: inline-block; }
+  .legend .swatch.net { background: var(--net); }
+  .legend .swatch.host { background: var(--host); }
+
+  /* ── Results table ────────────────────────────────────────────────── */
+  .results { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; margin: 14px 0; }
+  .result-tile {
+    background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px;
+  }
+  .result-tile .k { font-size: 0.72rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; font-weight: 600; }
+  .result-tile .v { font-family: monospace; font-size: 0.95rem; font-weight: 700; margin-top: 3px; word-break: break-word; }
+  .result-tile .v.small { font-size: 0.8rem; font-weight: 600; }
+
+  /* ── Explanation block ────────────────────────────────────────────── */
+  .explain { background: #10131f; color: #d7dcf0; border-radius: 8px; padding: 14px 16px; font-family: monospace; font-size: 0.8rem; line-height: 1.7; overflow-x: auto; }
+  .explain .comment { color: #8b93b8; }
+  .explain .hl-net { color: #8ea3ff; }
+  .explain .hl-host { color: #f0b357; }
+  .explain-points { font-size: 0.82rem; line-height: 1.9; margin-bottom: 10px; }
+  .explain-points li { margin-left: 18px; }
+
+  /* ── Dynamic-row forms + block bar/table (VLSM, Split, Supernet tabs) ── */
+  .add-row-btn {
+    background: var(--bg); border: 1px solid var(--border); border-radius: 6px;
+    padding: 7px 14px; font-size: 0.82rem; font-weight: 600; color: var(--text); cursor: pointer;
+  }
+  .add-row-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .row-remove-btn {
+    background: none; border: 1px solid var(--border); border-radius: 6px;
+    padding: 7px 10px; cursor: pointer; color: var(--err-text); font-size: 0.85rem;
+  }
+  .block-bar { display: flex; height: 34px; border-radius: 6px; overflow: hidden; margin-bottom: 16px; border: 1px solid var(--border); }
+  .block-bar .seg { display: flex; align-items: center; justify-content: center; color: #fff; font-size: 0.7rem; font-weight: 700; overflow: hidden; white-space: nowrap; }
+  .block-bar .seg.leftover { background: var(--border) !important; color: var(--muted); }
+  .data-table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+  .data-table th { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); color: var(--muted); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.4px; }
+  .data-table td { padding: 8px 10px; border-bottom: 1px solid var(--border); }
+  .data-table td.mono { font-family: monospace; }
+  .color-swatch { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 6px; }
+
+  @media (max-width: 700px) {
+    .row { flex-direction: column; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Subnet<span> </span>Calculator</h1>
+  <p>IPv4 subnetting made visible — binary breakdown + how each answer was derived, not just the answer</p>
+</header>
+
+<div class="wrap">
+
+  <div class="tabs">
+    <button class="tab-btn active" data-tab="calc">Calculator</button>
+    <button class="tab-btn" data-tab="compare">Compare Two IPs</button>
+    <button class="tab-btn" data-tab="vlsm">Design Subnets (VLSM)</button>
+    <button class="tab-btn" data-tab="split">Split Equal Subnets</button>
+    <button class="tab-btn" data-tab="supernet">Supernet / Summarize</button>
+  </div>
+
+  <!-- ══════════════════════════ CALCULATOR TAB ══════════════════════════ -->
+  <div class="panel active" id="panel-calc">
+    <div class="card">
+      <h2>IP Address &amp; Prefix</h2>
+      <p class="hint">
+        Type an IP address (plain, or as <code>ip/prefix</code> e.g.
+        <code>192.168.1.10/26</code>) and drag the prefix slider, or type
+        a subnet mask directly — both stay in sync.
+      </p>
+
+      <div class="row">
+        <div class="field">
+          <label>IP Address</label>
+          <input type="text" id="calc-ip" value="192.168.1.10" placeholder="e.g. 192.168.1.10 or 192.168.1.10/26">
+        </div>
+        <div class="field">
+          <label>Subnet Mask (optional — auto-fills from prefix)</label>
+          <input type="text" id="calc-mask" placeholder="e.g. 255.255.255.192">
+        </div>
+      </div>
+
+      <div class="field">
+        <label>Prefix Length (CIDR)</label>
+        <div class="prefix-row">
+          <input type="range" id="calc-prefix-slider" min="0" max="32" value="26">
+          <input type="number" id="calc-prefix-num" min="0" max="32" value="26">
+          <span class="prefix-label" id="calc-prefix-display">/26</span>
+        </div>
+      </div>
+
+      <div id="calc-msg" class="msg"></div>
+    </div>
+
+    <div class="card" id="calc-results-card" style="display:none;">
+      <h2>Address Breakdown</h2>
+
+      <div class="ip-type-banner" id="calc-iptype"></div>
+
+      <div class="bitgrid-label">32-bit binary — network bits vs host bits</div>
+      <div class="bitgrid" id="calc-bitgrid"></div>
+      <div class="legend">
+        <span><span class="swatch net"></span> Network bits (fixed by the prefix)</span>
+        <span><span class="swatch host"></span> Host bits (identify a device within the subnet)</span>
+      </div>
+
+      <div class="results" id="calc-results"></div>
+
+      <div class="divider"></div>
+      <h2 style="margin-bottom:8px;">How this was calculated</h2>
+      <div class="explain-points" id="calc-points"></div>
+      <div class="explain" id="calc-explain"></div>
+    </div>
+  </div>
+
+  <!-- ══════════════════════════ COMPARE TAB ══════════════════════════ -->
+  <div class="panel" id="panel-compare">
+    <div class="card">
+      <h2>Same Subnet Check</h2>
+      <p class="hint">
+        Two devices can talk directly (no router needed) only if they land in
+        the same network. Enter both IPs and the mask/prefix they share.
+      </p>
+
+      <div class="row">
+        <div class="field">
+          <label>IP Address A</label>
+          <input type="text" id="cmp-ip-a" value="192.168.1.10" placeholder="e.g. 192.168.1.10">
+        </div>
+        <div class="field">
+          <label>IP Address B</label>
+          <input type="text" id="cmp-ip-b" value="192.168.1.70" placeholder="e.g. 192.168.1.70">
+        </div>
+      </div>
+
+      <div class="field" style="max-width:260px;">
+        <label>Prefix Length (CIDR)</label>
+        <div class="prefix-row">
+          <input type="range" id="cmp-prefix-slider" min="0" max="32" value="26">
+          <input type="number" id="cmp-prefix-num" min="0" max="32" value="26">
+          <span class="prefix-label" id="cmp-prefix-display">/26</span>
+        </div>
+      </div>
+
+      <div id="cmp-msg" class="msg"></div>
+    </div>
+
+    <div class="card" id="cmp-results-card" style="display:none;">
+      <h2 id="cmp-verdict"></h2>
+      <div class="row" style="margin-top:10px;">
+        <div class="ip-type-banner" id="cmp-iptype-a" style="flex:1;"></div>
+        <div class="ip-type-banner" id="cmp-iptype-b" style="flex:1;"></div>
+      </div>
+      <div class="explain" id="cmp-explain" style="margin-top:10px;"></div>
+    </div>
+  </div>
+
+  <!-- ══════════════════════════ VLSM PLANNER TAB ══════════════════════════ -->
+  <div class="panel" id="panel-vlsm">
+    <div class="card">
+      <h2>Base Network</h2>
+      <p class="hint">The address block you're carving up — e.g. everything you were given to work with.</p>
+
+      <div class="row">
+        <div class="field">
+          <label>Base IP Address</label>
+          <input type="text" id="vlsm-base-ip" value="192.168.0.0" placeholder="e.g. 192.168.0.0 or 192.168.0.0/24">
+        </div>
+        <div class="field" style="max-width:260px;">
+          <label>Prefix Length (CIDR)</label>
+          <div class="prefix-row">
+            <input type="range" id="vlsm-base-slider" min="0" max="32" value="24">
+            <input type="number" id="vlsm-base-num" min="0" max="32" value="24">
+            <span class="prefix-label" id="vlsm-base-display">/24</span>
+          </div>
+        </div>
+      </div>
+      <div id="vlsm-base-msg" class="msg"></div>
+    </div>
+
+    <div class="card">
+      <h2>Departments / Pools Needed
+        <span class="info-icon" onclick="showInfoPopover(this, 'vlsmOrder')">?</span>
+      </h2>
+      <p class="hint">One row per group that needs its own address pool, and how many devices it must hold.</p>
+      <div id="vlsm-rows"></div>
+      <button type="button" class="add-row-btn" id="vlsm-add-row">+ Add department</button>
+      <div id="vlsm-msg" class="msg"></div>
+    </div>
+
+    <div class="card" id="vlsm-results-card" style="display:none;">
+      <h2>Allocation Plan</h2>
+      <p class="hint" id="vlsm-summary"></p>
+
+      <div class="bitgrid-label">How the base block is divided (proportional to size)</div>
+      <div class="block-bar" id="vlsm-bar"></div>
+
+      <div style="overflow-x:auto;">
+        <table class="data-table" id="vlsm-table"></table>
+      </div>
+
+      <div class="divider"></div>
+      <h2 style="margin-bottom:8px;">Why it's allocated this way</h2>
+      <div class="explain-points" id="vlsm-points"></div>
+    </div>
+  </div>
+
+  <!-- ══════════════════════════ SPLIT EQUAL SUBNETS TAB ══════════════════════════ -->
+  <div class="panel" id="panel-split">
+    <div class="card">
+      <h2>Base Network</h2>
+      <p class="hint">The block you're dividing into equal-sized pieces — e.g. "split my /24 into 4 subnets."</p>
+
+      <div class="row">
+        <div class="field">
+          <label>Base IP Address</label>
+          <input type="text" id="split-base-ip" value="192.168.0.0" placeholder="e.g. 192.168.0.0 or 192.168.0.0/24">
+        </div>
+        <div class="field" style="max-width:260px;">
+          <label>Prefix Length (CIDR)</label>
+          <div class="prefix-row">
+            <input type="range" id="split-base-slider" min="0" max="32" value="24">
+            <input type="number" id="split-base-num" min="0" max="32" value="24">
+            <span class="prefix-label" id="split-base-display">/24</span>
+          </div>
+        </div>
+        <div class="field" style="max-width:220px;">
+          <label>Number of Equal Subnets Needed</label>
+          <input type="number" id="split-count" min="1" value="4">
+        </div>
+      </div>
+      <div id="split-msg" class="msg"></div>
+    </div>
+
+    <div class="card" id="split-results-card" style="display:none;">
+      <h2 id="split-summary"></h2>
+
+      <div class="bitgrid-label">The base block split into equal parts</div>
+      <div class="block-bar" id="split-bar"></div>
+
+      <div style="overflow-x:auto;">
+        <table class="data-table" id="split-table"></table>
+      </div>
+
+      <div class="divider"></div>
+      <h2 style="margin-bottom:8px;">How this was calculated</h2>
+      <div class="explain-points" id="split-points"></div>
+    </div>
+  </div>
+
+  <!-- ══════════════════════════ SUPERNET / SUMMARIZE TAB ══════════════════════════ -->
+  <div class="panel" id="panel-supernet">
+    <div class="card">
+      <h2>Networks to Summarize
+        <span class="info-icon" onclick="showInfoPopover(this, 'supernetWhy')">?</span>
+      </h2>
+      <p class="hint">
+        The reverse of splitting: given several separate networks (e.g. what a router sees), find the
+        one CIDR block that covers all of them — this is how routing tables stay small instead of
+        listing every individual network.
+      </p>
+      <div id="supernet-rows"></div>
+      <button type="button" class="add-row-btn" id="supernet-add-row">+ Add network</button>
+      <div id="supernet-msg" class="msg"></div>
+    </div>
+
+    <div class="card" id="supernet-results-card" style="display:none;">
+      <h2>Result</h2>
+      <p class="hint" id="supernet-summary"></p>
+
+      <div class="results" id="supernet-results"></div>
+
+      <div style="overflow-x:auto; margin-top:10px;">
+        <table class="data-table" id="supernet-table"></table>
+      </div>
+
+      <div id="supernet-warnings" class="msg"></div>
+
+      <div class="divider"></div>
+      <h2 style="margin-bottom:8px;">How this was calculated</h2>
+      <div class="explain-points" id="supernet-points"></div>
+    </div>
+  </div>
+
+</div>
+
+<div class="info-popover" id="info-popover"></div>
+
+<script>
+/* =============================================================================
+ * CALCULATION ENGINE — pure functions, no DOM access.
+ * This is the "backend" of the tool: get this right first, then the UI
+ * below is just wiring these functions to inputs/outputs.
+ * ========================================================================== */
+
+function parseIp(str) {
+  const parts = String(str).trim().split('.');
+  if (parts.length !== 4) return null;
+  const octets = [];
+  for (const p of parts) {
+    if (!/^\d{1,3}$/.test(p)) return null;
+    const n = parseInt(p, 10);
+    if (n < 0 || n > 255) return null;
+    octets.push(n);
+  }
+  return octets;
+}
+
+// Splits "192.168.1.10/26" into { ip: "192.168.1.10", prefix: 26 } (prefix null if absent).
+function splitIpPrefix(str) {
+  const s = String(str).trim();
+  const slash = s.indexOf('/');
+  if (slash === -1) return { ip: s, prefix: null };
+  return { ip: s.slice(0, slash), prefix: parseInt(s.slice(slash + 1), 10) };
+}
+
+function octetsToBinary(octets) {
+  return octets.map(o => o.toString(2).padStart(8, '0'));
+}
+
+function octetsToInt(octets) {
+  return ((octets[0] << 24) | (octets[1] << 16) | (octets[2] << 8) | octets[3]) >>> 0;
+}
+
+function intToOctets(n) {
+  return [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+}
+
+function cidrToMaskOctets(prefix) {
+  if (prefix <= 0) return [0, 0, 0, 0];
+  if (prefix >= 32) return [255, 255, 255, 255];
+  const maskInt = (~0 << (32 - prefix)) >>> 0;
+  return intToOctets(maskInt);
+}
+
+// Returns the prefix length for a valid mask (contiguous 1s then 0s), or null if invalid.
+function maskOctetsToCidr(octets) {
+  const bin = octetsToBinary(octets).join('');
+  const firstZero = bin.indexOf('0');
+  const ones = firstZero === -1 ? 32 : firstZero;
+  if (/1/.test(bin.slice(ones))) return null; // a 1 appears after a 0 — not a valid mask
+  return ones;
+}
+
+function andOctets(a, b) { return a.map((v, i) => v & b[i]); }
+function orOctets(a, b) { return a.map((v, i) => v | b[i]); }
+function invertOctets(a) { return a.map(v => 255 - v); }
+function fmtIp(octets) { return octets.join('.'); }
+
+function addToInt(octets, delta) {
+  return intToOctets((octetsToInt(octets) + delta) >>> 0);
+}
+
+function networkAddress(ipOctets, maskOctets) { return andOctets(ipOctets, maskOctets); }
+function broadcastAddress(networkOctets, wildcardOctets) { return orOctets(networkOctets, wildcardOctets); }
+
+// Classifies an IP into its reserved-range category (or "Public" if none apply).
+// Checked in order from most specific to least specific.
+function classifyIp(octets) {
+  const [a, b, c] = octets;
+  if (a === 255 && b === 255 && c === 255 && octets[3] === 255) {
+    return { type: 'Limited Broadcast', detail: 'Always means "every device on this local network" — never a specific host. Reserved, never routed beyond the local link.' };
+  }
+  if (a === 0) {
+    return { type: '"This Network" (RFC 1122)', detail: 'The 0.0.0.0/8 block refers to the current network itself, not a real destination — mostly seen as a placeholder (e.g. a route\'s default target), not an assignable address.' };
+  }
+  if (a === 10) {
+    return { type: 'Private (RFC 1918)', detail: 'Part of the 10.0.0.0/8 block reserved for private networks. Not routable on the public internet — devices behind a router/NAT use ranges like this internally.' };
+  }
+  if (a === 127) {
+    return { type: 'Loopback', detail: 'The 127.0.0.0/8 block always refers back to the same machine ("localhost") — used for testing a service against your own device.' };
+  }
+  if (a === 100 && b >= 64 && b <= 127) {
+    return { type: 'Carrier-Grade NAT (RFC 6598)', detail: 'Part of the 100.64.0.0/10 block reserved for ISP-internal NAT, between customer devices and the public internet — not typically seen on home networks.' };
+  }
+  if (a === 169 && b === 254) {
+    return { type: 'Link-Local (APIPA)', detail: 'A device assigns itself an address like this (169.254.0.0/16) when it can\'t reach a DHCP server — usually a sign of a network problem, not a normally-assigned address.' };
+  }
+  if (a === 172 && b >= 16 && b <= 31) {
+    return { type: 'Private (RFC 1918)', detail: 'Part of the 172.16.0.0/12 block reserved for private networks — common in office/corporate networks. Not routable on the public internet.' };
+  }
+  if (a === 192 && b === 0 && c === 0) {
+    return { type: 'IETF Protocol Assignments', detail: 'The 192.0.0.0/24 block is reserved for special protocol use, not general device addressing.' };
+  }
+  if (a === 192 && b === 0 && c === 2) {
+    return { type: 'Documentation (TEST-NET-1)', detail: 'The 192.0.2.0/24 block is reserved specifically for examples in documentation and books — it will never appear on a real network.' };
+  }
+  if (a === 192 && b === 88 && c === 99) {
+    return { type: '6to4 Relay Anycast', detail: 'The 192.88.99.0/24 block is reserved for IPv6-to-IPv4 relay — rarely seen today.' };
+  }
+  if (a === 192 && b === 168) {
+    return { type: 'Private (RFC 1918)', detail: 'Part of the 192.168.0.0/16 block reserved for private networks — the most common range for home routers/Wi-Fi. Not routable on the public internet.' };
+  }
+  if (a === 198 && (b === 18 || b === 19)) {
+    return { type: 'Benchmarking (RFC 2544)', detail: 'The 198.18.0.0/15 block is reserved for network equipment performance testing.' };
+  }
+  if (a === 198 && b === 51 && c === 100) {
+    return { type: 'Documentation (TEST-NET-2)', detail: 'The 198.51.100.0/24 block is reserved for documentation examples.' };
+  }
+  if (a === 203 && b === 0 && c === 113) {
+    return { type: 'Documentation (TEST-NET-3)', detail: 'The 203.0.113.0/24 block is reserved for documentation examples.' };
+  }
+  if (a >= 224 && a <= 239) {
+    return { type: 'Multicast (Class D)', detail: 'The 224.0.0.0/4 block is reserved for one-to-many delivery (e.g. streaming, routing protocols) — never assigned to a single device.' };
+  }
+  if (a >= 240) {
+    return { type: 'Reserved (Class E)', detail: 'The 240.0.0.0/4 block is reserved for future/experimental use — not usable on real networks.' };
+  }
+  return { type: 'Public', detail: 'Not in any reserved block — a globally-routable internet address (assuming it has actually been allocated to someone by a regional registry).' };
+}
+
+function hostInfo(prefix, networkOctets, broadcastOctets) {
+  if (prefix === 32) {
+    return { first: networkOctets, last: networkOctets, count: 1,
+             note: '/32 identifies a single host — there is no separate network or broadcast address.' };
+  }
+  if (prefix === 31) {
+    return { first: networkOctets, last: broadcastOctets, count: 2,
+             note: '/31 is a point-to-point link (RFC 3021) — both addresses are usable; there is no network/broadcast address at this size.' };
+  }
+  const first = addToInt(networkOctets, 1);
+  const last = addToInt(broadcastOctets, -1);
+  const count = Math.pow(2, 32 - prefix) - 2;
+  return { first, last, count, note: '' };
+}
+
+// Smallest prefix length whose usable-host capacity is >= hostsNeeded.
+// Mirrors hostInfo()'s /31 and /32 special cases so the two stay consistent.
+function minPrefixForHosts(hostsNeeded) {
+  if (hostsNeeded <= 0) return 32;
+  for (let prefix = 32; prefix >= 0; prefix--) {
+    const size = Math.pow(2, 32 - prefix);
+    const usable = prefix === 32 ? 1 : prefix === 31 ? 2 : size - 2;
+    if (usable >= hostsNeeded) return prefix;
+  }
+  return 0;
+}
+
+// Plans a VLSM allocation: carves baseOctets/basePrefix into one block per
+// department, largest requirement first (see the "vlsmOrder" popover for
+// why that ordering is what keeps every block correctly aligned).
+// departments: [{ name, hosts }, ...] in the order the user entered them.
+// Returns { ok:true, allocations, leftover } or { ok:false, error }.
+function planVlsm(baseOctets, basePrefix, departments) {
+  const baseSize = Math.pow(2, 32 - basePrefix);
+  const baseStart = octetsToInt(networkAddress(baseOctets, cidrToMaskOctets(basePrefix)));
+
+  const withIndex = departments.map((d, i) => ({ ...d, _idx: i }));
+  const sorted = [...withIndex].sort((a, b) => b.hosts - a.hosts || a._idx - b._idx);
+
+  let cursor = baseStart;
+  const placed = [];
+  sorted.forEach((dept, allocOrder) => {
+    const prefix = minPrefixForHosts(dept.hosts);
+    const size = Math.pow(2, 32 - prefix);
+    placed.push({ ...dept, prefix, size, start: cursor, allocOrder });
+    cursor += size;
+  });
+
+  const totalUsed = cursor - baseStart;
+  if (totalUsed > baseSize) {
+    return {
+      ok: false,
+      error: `These pools need ${totalUsed.toLocaleString()} addresses in total, but /${basePrefix} only has ${baseSize.toLocaleString()} — short by ${(totalUsed - baseSize).toLocaleString()}. Use a bigger base block (smaller prefix number) or shrink a requirement.`,
+    };
+  }
+
+  const allocations = [...placed].sort((a, b) => a._idx - b._idx).map(p => {
+    const netOctets = intToOctets(p.start);
+    const maskOctets = cidrToMaskOctets(p.prefix);
+    const bcastOctets = broadcastAddress(netOctets, invertOctets(maskOctets));
+    const hosts = hostInfo(p.prefix, netOctets, bcastOctets);
+    return {
+      name: p.name, requested: p.hosts, prefix: p.prefix, size: p.size,
+      network: netOctets, mask: maskOctets, broadcast: bcastOctets,
+      first: hosts.first, last: hosts.last, usable: hosts.count,
+      allocOrder: p.allocOrder,
+    };
+  });
+
+  const leftoverSize = baseSize - totalUsed;
+  const leftover = leftoverSize > 0 ? { start: intToOctets(cursor), size: leftoverSize } : null;
+
+  return { ok: true, allocations, leftover };
+}
+
+function escHtml(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+// ---------------------------------------------------------------------------
+// Split into N equal subnets
+// ---------------------------------------------------------------------------
+
+// Smallest prefix that produces at least `count` equal-sized subnets from basePrefix.
+// Returns null if it would need more than 32 bits (doesn't fit in IPv4 at all).
+function prefixForEqualSplit(basePrefix, count) {
+  if (count <= 1) return basePrefix;
+  const extraBits = Math.ceil(Math.log2(count));
+  const newPrefix = basePrefix + extraBits;
+  return newPrefix > 32 ? null : newPrefix;
+}
+
+// Lists every resulting subnet when baseOctets/basePrefix is divided into
+// equal blocks of size newPrefix.
+function splitEqualSubnets(baseOctets, basePrefix, newPrefix) {
+  const blockSize = Math.pow(2, 32 - newPrefix);
+  const baseStart = octetsToInt(networkAddress(baseOctets, cidrToMaskOctets(basePrefix)));
+  const baseSize = Math.pow(2, 32 - basePrefix);
+  const totalBlocks = baseSize / blockSize;
+
+  const subnets = [];
+  for (let i = 0; i < totalBlocks; i++) {
+    const netOctets = intToOctets(baseStart + i * blockSize);
+    const maskOctets = cidrToMaskOctets(newPrefix);
+    const bcastOctets = broadcastAddress(netOctets, invertOctets(maskOctets));
+    const hosts = hostInfo(newPrefix, netOctets, bcastOctets);
+    subnets.push({ index: i, network: netOctets, mask: maskOctets, broadcast: bcastOctets, first: hosts.first, last: hosts.last, usable: hosts.count });
+  }
+  return subnets;
+}
+
+// ---------------------------------------------------------------------------
+// Supernet / route summarization
+// ---------------------------------------------------------------------------
+
+// Number of leading bits aOctets/bOctets have in common (as ints, 0-32).
+// This is exactly the prefix length of the smallest block containing both.
+function commonPrefixLength(aInt, bInt) {
+  const xor = (aInt ^ bInt) >>> 0;
+  if (xor === 0) return 32;
+  let prefix = 0;
+  for (let i = 31; i >= 0; i--) {
+    if (((xor >>> i) & 1) === 1) break;
+    prefix++;
+  }
+  return prefix;
+}
+
+// Finds the smallest single CIDR block that contains every network in `networks`
+// ([{ octets, prefix }, ...]). Also flags any pair of inputs that overlap
+// (a common real mistake worth surfacing) and how much of the resulting
+// supernet is "extra" address space not covered by any input network.
+function summarizeNetworks(networks) {
+  const ranges = networks.map(n => {
+    const maskOctets = cidrToMaskOctets(n.prefix);
+    const netOctets = networkAddress(n.octets, maskOctets);
+    const bcastOctets = broadcastAddress(netOctets, invertOctets(maskOctets));
+    return { ...n, netOctets, bcastOctets, startInt: octetsToInt(netOctets), endInt: octetsToInt(bcastOctets) };
+  });
+
+  const overallStart = Math.min(...ranges.map(r => r.startInt));
+  const overallEnd = Math.max(...ranges.map(r => r.endInt));
+  const prefix = commonPrefixLength(overallStart, overallEnd);
+  const maskOctets = cidrToMaskOctets(prefix);
+  const supernetOctets = networkAddress(intToOctets(overallStart), maskOctets);
+  const supernetBcast = broadcastAddress(supernetOctets, invertOctets(maskOctets));
+  const supernetSize = Math.pow(2, 32 - prefix);
+
+  // Sort by start, then both detect overlaps AND merge into actually-covered
+  // address ranges (so waste is measured against real coverage, not just
+  // against the min-max span — a set of inputs with a gap in the middle
+  // should show that gap as waste too, not just the space beyond either end).
+  const byStart = [...ranges].sort((a, b) => a.startInt - b.startInt);
+  const overlaps = [];
+  const merged = [];
+  for (const r of byStart) {
+    if (merged.length && r.startInt <= merged[merged.length - 1].end) {
+      overlaps.push([merged[merged.length - 1].raw, r.raw]);
+      merged[merged.length - 1].end = Math.max(merged[merged.length - 1].end, r.endInt);
+    } else if (merged.length && r.startInt === merged[merged.length - 1].end + 1) {
+      merged[merged.length - 1].end = r.endInt; // adjacent, not overlapping — just extend
+    } else {
+      merged.push({ start: r.startInt, end: r.endInt, raw: r.raw });
+    }
+  }
+  const coveredAddresses = merged.reduce((sum, m) => sum + (m.end - m.start + 1), 0);
+
+  return {
+    prefix, network: supernetOctets, broadcast: supernetBcast, size: supernetSize,
+    ranges, wastedAddresses: supernetSize - coveredAddresses, overlaps,
+  };
+}
+
+/* =============================================================================
+ * UI WIRING
+ * ========================================================================== */
+
+// ── Tabs ──────────────────────────────────────────────────────────────────
+document.querySelectorAll('.tab-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('panel-' + btn.dataset.tab).classList.add('active');
+  });
+});
+
+function showMsg(el, text, ok) {
+  el.textContent = text;
+  el.className = 'msg ' + (ok ? 'ok' : 'error');
+}
+function hideMsg(el) { el.className = 'msg'; el.textContent = ''; }
+
+function bitGridHtml(octets, prefix) {
+  const binOctets = octetsToBinary(octets);
+  let bitIndex = 0;
+  let html = '';
+  for (const byteStr of binOctets) {
+    html += '<div class="octet-group">';
+    for (const bit of byteStr) {
+      const isNet = bitIndex < prefix;
+      html += `<div class="bit ${isNet ? 'net' : ''}">${bit}</div>`;
+      bitIndex++;
+    }
+    html += '</div>';
+  }
+  return html;
+}
+
+// ── Click-to-explain popovers ───────────────────────────────────────────
+const TERM_INFO = {
+  cidr: {
+    title: 'CIDR Prefix (/n)',
+    text: 'How many of the 32 bits (counting from the left) are reserved for the network portion of the address. A smaller number means a bigger network (more possible hosts); a bigger number means a smaller, more specific network. This one number is what everything else on this page is calculated from.',
+  },
+  mask: {
+    title: 'Subnet Mask',
+    text: "The same information as the CIDR prefix, written as a dotted-decimal number instead of a slash. A device ANDs its own IP with this mask to work out which network it's on — this is literally how your computer decides \"is this destination on my local network, or do I need to send it to my router?\"",
+  },
+  wildcard: {
+    title: 'Wildcard Mask',
+    text: 'The exact inverse of the subnet mask (255 minus each octet). Used mainly in Cisco ACLs and OSPF configuration instead of the subnet mask — a very common source of mix-ups because the two masks look similar but mean opposite things.',
+  },
+  network: {
+    title: 'Network Address',
+    text: "The \"name\" of the subnet itself — the IP with every host bit set to 0. It identifies the subnet as a whole (this is what shows up in routing tables), but it can never be assigned to an actual device.",
+  },
+  broadcast: {
+    title: 'Broadcast Address',
+    text: 'The IP with every host bit set to 1. A packet sent to this address is delivered to every device in the subnet at once (used for things like DHCP discovery). Like the network address, it can never be assigned to a single device.',
+  },
+  firstHost: {
+    title: 'First Usable Host',
+    text: 'The first address in the subnet that can actually be given to a device — one above the network address. Very commonly reserved for the default gateway/router by convention.',
+  },
+  lastHost: {
+    title: 'Last Usable Host',
+    text: 'The last address that can be given to a device — one below the broadcast address.',
+  },
+  usableHosts: {
+    title: 'Usable Hosts',
+    text: "How many devices this subnet can actually hold. It's 2 less than the raw address count, because the network and broadcast addresses are reserved and unusable — except at /31 and /32, which are special cases with their own rules (see the note above if you're viewing one of those).",
+  },
+  vlsmOrder: {
+    title: 'Why sort largest-first?',
+    text: "Placing blocks in decreasing size order, starting from the beginning of the base network, makes every block automatically land on an address that's a multiple of its own size — which is required for it to be a valid subnet at all. Placing a small block first would often misalign the boundary for the next big one, wasting addresses or breaking the split entirely. This is the standard VLSM allocation method, and it's why the table below may not list departments in the same order they were allocated in.",
+  },
+};
+
+function showInfoPopover(anchorEl, key) {
+  const info = TERM_INFO[key];
+  if (!info) return;
+  const pop = document.getElementById('info-popover');
+  pop.innerHTML = `<span class="close" onclick="hideInfoPopover()">✕</span><div class="t">${info.title}</div><div>${info.text}</div>`;
+  pop.style.display = 'block';
+  const rect = anchorEl.getBoundingClientRect();
+  const popWidth = 300;
+  let left = Math.min(rect.left, window.innerWidth - popWidth - 16);
+  left = Math.max(left, 8);
+  let top = rect.bottom + 6;
+  pop.style.left = left + 'px';
+  pop.style.top = top + 'px';
+  // If it would overflow the bottom of the viewport, show it above the icon instead.
+  requestAnimationFrame(() => {
+    const popRect = pop.getBoundingClientRect();
+    if (popRect.bottom > window.innerHeight) {
+      pop.style.top = (rect.top - popRect.height - 6) + 'px';
+    }
+  });
+}
+function hideInfoPopover() {
+  document.getElementById('info-popover').style.display = 'none';
+}
+document.addEventListener('click', (e) => {
+  if (!e.target.classList.contains('info-icon') && !e.target.closest('#info-popover')) {
+    hideInfoPopover();
+  }
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideInfoPopover(); });
+
+function tile(label, value, infoKey, small) {
+  const icon = infoKey ? `<span class="info-icon" onclick="showInfoPopover(this, '${infoKey}')">?</span>` : '';
+  return `<div class="result-tile"><div class="k">${label}${icon}</div><div class="v${small ? ' small' : ''}">${value}</div></div>`;
+}
+
+function renderIpTypeBanner(elId, octets) {
+  const info = classifyIp(octets);
+  const isPublic = info.type === 'Public';
+  const el = document.getElementById(elId);
+  el.className = 'ip-type-banner' + (isPublic ? ' public' : '');
+  el.innerHTML =
+    `<span class="label">${isPublic ? '🌐' : '🔒'} ${info.type}</span>` +
+    `<span class="detail">${info.detail}</span>`;
+}
+
+// ── Calculator tab ────────────────────────────────────────────────────────
+
+const calcIpInput     = document.getElementById('calc-ip');
+const calcMaskInput   = document.getElementById('calc-mask');
+const calcSlider      = document.getElementById('calc-prefix-slider');
+const calcNum         = document.getElementById('calc-prefix-num');
+const calcPrefixLabel = document.getElementById('calc-prefix-display');
+const calcMsg         = document.getElementById('calc-msg');
+const calcResultsCard = document.getElementById('calc-results-card');
+
+let _suppressMaskSync = false;
+
+function syncPrefixControls(prefix) {
+  calcSlider.value = prefix;
+  calcNum.value = prefix;
+  calcPrefixLabel.textContent = '/' + prefix;
+}
+
+calcSlider.addEventListener('input', () => { syncPrefixControls(+calcSlider.value); runCalculator(); });
+calcNum.addEventListener('input', () => {
+  let v = Math.max(0, Math.min(32, +calcNum.value || 0));
+  syncPrefixControls(v);
+  runCalculator();
+});
+calcIpInput.addEventListener('input', () => {
+  // Allow typing "ip/prefix" directly — split it live.
+  const { ip, prefix } = splitIpPrefix(calcIpInput.value);
+  if (prefix !== null && !Number.isNaN(prefix) && prefix >= 0 && prefix <= 32) {
+    syncPrefixControls(prefix);
+  }
+  runCalculator();
+});
+calcMaskInput.addEventListener('input', () => {
+  if (_suppressMaskSync) return;
+  const raw = calcMaskInput.value.trim();
+  if (!raw) { runCalculator(); return; }
+  const maskOctets = parseIp(raw);
+  if (!maskOctets) return; // let them keep typing
+  const prefix = maskOctetsToCidr(maskOctets);
+  if (prefix === null) return; // invalid mask so far, don't fight the user mid-typing
+  syncPrefixControls(prefix);
+  runCalculator();
+});
+
+function runCalculator() {
+  const { ip: ipRaw } = splitIpPrefix(calcIpInput.value);
+  const prefix = +calcNum.value;
+  const ipOctets = parseIp(ipRaw);
+
+  if (!ipOctets) {
+    if (calcIpInput.value.trim()) showMsg(calcMsg, 'Enter a valid IPv4 address, e.g. 192.168.1.10', false);
+    else hideMsg(calcMsg);
+    calcResultsCard.style.display = 'none';
+    return;
+  }
+  hideMsg(calcMsg);
+
+  const maskOctets = cidrToMaskOctets(prefix);
+  const wildcardOctets = invertOctets(maskOctets);
+  _suppressMaskSync = true;
+  calcMaskInput.value = fmtIp(maskOctets);
+  _suppressMaskSync = false;
+
+  const netOctets = networkAddress(ipOctets, maskOctets);
+  const bcastOctets = broadcastAddress(netOctets, wildcardOctets);
+  const hosts = hostInfo(prefix, netOctets, bcastOctets);
+
+  // ---- Bit grid (drawn against the network address so boundary reads clean)
+  document.getElementById('calc-bitgrid').innerHTML = bitGridHtml(ipOctets, prefix);
+
+  // ---- IP type banner (public / private / reserved, and why it matters)
+  renderIpTypeBanner('calc-iptype', ipOctets);
+
+  // ---- Result tiles
+  const results = document.getElementById('calc-results');
+  results.innerHTML =
+    tile('CIDR', '/' + prefix, 'cidr') +
+    tile('Subnet Mask', fmtIp(maskOctets), 'mask') +
+    tile('Wildcard Mask', fmtIp(wildcardOctets), 'wildcard') +
+    tile('Network Address', fmtIp(netOctets), 'network') +
+    tile('Broadcast Address', fmtIp(bcastOctets), 'broadcast') +
+    tile('First Usable Host', fmtIp(hosts.first), 'firstHost') +
+    tile('Last Usable Host', fmtIp(hosts.last), 'lastHost') +
+    tile('Usable Hosts', hosts.count.toLocaleString(), 'usableHosts');
+
+  // ---- Key points (concise, not a full tutorial)
+  const points = document.getElementById('calc-points');
+  const pts = [
+    `A /${prefix} mask means the first ${prefix} bits are "network" (fixed for every device in this subnet) and the remaining ${32 - prefix} bits are "host" (free to vary).`,
+    `Network address = IP address with every host bit forced to 0. Broadcast address = every host bit forced to 1.`,
+  ];
+  if (hosts.note) pts.push(hosts.note);
+  else pts.push(`Usable host count = 2^(host bits) − 2 → 2^${32 - prefix} − 2 = ${hosts.count.toLocaleString()} (the network and broadcast addresses themselves aren't assignable to a device).`);
+  document.getElementById('calc-points').innerHTML = '<ul>' + pts.map(p => `<li>${p}</li>`).join('') + '</ul>';
+
+  // ---- Worked binary example (the "with code" explanation)
+  const ipBin = octetsToBinary(ipOctets).join('.');
+  const maskBin = octetsToBinary(maskOctets).join('.');
+  const netBin = octetsToBinary(netOctets).join('.');
+  document.getElementById('calc-explain').innerHTML =
+`<span class="comment">// network address = IP AND mask, bit by bit</span>
+  <span class="hl-net">${ipBin}</span>   <span class="comment">(${fmtIp(ipOctets)})</span>
+&amp; ${maskBin}   <span class="comment">(${fmtIp(maskOctets)} = /${prefix})</span>
+= ${netBin}   <span class="comment">(${fmtIp(netOctets)} ← network address)</span>`;
+
+  calcResultsCard.style.display = 'block';
+}
+
+// ── Compare tab ───────────────────────────────────────────────────────────
+
+const cmpIpA     = document.getElementById('cmp-ip-a');
+const cmpIpB     = document.getElementById('cmp-ip-b');
+const cmpSlider  = document.getElementById('cmp-prefix-slider');
+const cmpNum     = document.getElementById('cmp-prefix-num');
+const cmpLabel   = document.getElementById('cmp-prefix-display');
+const cmpMsg     = document.getElementById('cmp-msg');
+const cmpCard    = document.getElementById('cmp-results-card');
+
+function syncCmpPrefix(v) { cmpSlider.value = v; cmpNum.value = v; cmpLabel.textContent = '/' + v; }
+cmpSlider.addEventListener('input', () => { syncCmpPrefix(+cmpSlider.value); runCompare(); });
+cmpNum.addEventListener('input', () => { syncCmpPrefix(Math.max(0, Math.min(32, +cmpNum.value || 0))); runCompare(); });
+[cmpIpA, cmpIpB].forEach(el => el.addEventListener('input', runCompare));
+
+function runCompare() {
+  const aOctets = parseIp(cmpIpA.value);
+  const bOctets = parseIp(cmpIpB.value);
+  const prefix = +cmpNum.value;
+
+  if (!aOctets || !bOctets) {
+    if (cmpIpA.value.trim() || cmpIpB.value.trim()) showMsg(cmpMsg, 'Enter two valid IPv4 addresses.', false);
+    else hideMsg(cmpMsg);
+    cmpCard.style.display = 'none';
+    return;
+  }
+  hideMsg(cmpMsg);
+
+  const maskOctets = cidrToMaskOctets(prefix);
+  const netA = networkAddress(aOctets, maskOctets);
+  const netB = networkAddress(bOctets, maskOctets);
+  const same = fmtIp(netA) === fmtIp(netB);
+
+  const verdictEl = document.getElementById('cmp-verdict');
+  verdictEl.innerHTML = same
+    ? `✅ Same subnet — these can reach each other directly, no router needed.`
+    : `🚧 Different subnets — traffic between them has to go through a router.`;
+  verdictEl.style.color = same ? 'var(--ok-text)' : 'var(--err-text)';
+
+  renderIpTypeBanner('cmp-iptype-a', aOctets);
+  renderIpTypeBanner('cmp-iptype-b', bOctets);
+
+  const aBin = octetsToBinary(aOctets).join('.');
+  const bBin = octetsToBinary(bOctets).join('.');
+  const maskBin = octetsToBinary(maskOctets).join('.');
+  const netABin = octetsToBinary(netA).join('.');
+  const netBBin = octetsToBinary(netB).join('.');
+
+  document.getElementById('cmp-explain').innerHTML =
+`<span class="comment">// same subnet ⇔ both IPs AND the mask give the same network address</span>
+A:  <span class="hl-net">${aBin}</span>   <span class="comment">(${fmtIp(aOctets)})</span>
+&amp;   ${maskBin}   <span class="comment">(mask /${prefix})</span>
+=   ${netABin}   <span class="comment">(${fmtIp(netA)})</span>
+
+B:  <span class="hl-host">${bBin}</span>   <span class="comment">(${fmtIp(bOctets)})</span>
+&amp;   ${maskBin}   <span class="comment">(mask /${prefix})</span>
+=   ${netBBin}   <span class="comment">(${fmtIp(netB)})</span>
+
+${same ? fmtIp(netA) + ' == ' + fmtIp(netB) + '  →  same subnet' : fmtIp(netA) + ' != ' + fmtIp(netB) + '  →  different subnets'}`;
+
+  cmpCard.style.display = 'block';
+}
+
+// ── VLSM planner tab ─────────────────────────────────────────────────────
+
+const vlsmBaseIp     = document.getElementById('vlsm-base-ip');
+const vlsmSlider     = document.getElementById('vlsm-base-slider');
+const vlsmNum        = document.getElementById('vlsm-base-num');
+const vlsmLabel      = document.getElementById('vlsm-base-display');
+const vlsmBaseMsg    = document.getElementById('vlsm-base-msg');
+const vlsmMsg        = document.getElementById('vlsm-msg');
+const vlsmResultsCard = document.getElementById('vlsm-results-card');
+const vlsmRowsEl     = document.getElementById('vlsm-rows');
+
+const VLSM_COLORS = ['#4f5ef0', '#d97706', '#15803d', '#dc2626', '#7c3aed', '#0891b2', '#be185d', '#65a30d'];
+
+function syncVlsmPrefix(v) { vlsmSlider.value = v; vlsmNum.value = v; vlsmLabel.textContent = '/' + v; }
+vlsmSlider.addEventListener('input', () => { syncVlsmPrefix(+vlsmSlider.value); runVlsm(); });
+vlsmNum.addEventListener('input', () => { syncVlsmPrefix(Math.max(0, Math.min(32, +vlsmNum.value || 0))); runVlsm(); });
+vlsmBaseIp.addEventListener('input', () => {
+  const { ip, prefix } = splitIpPrefix(vlsmBaseIp.value);
+  if (prefix !== null && !Number.isNaN(prefix) && prefix >= 0 && prefix <= 32) syncVlsmPrefix(prefix);
+  runVlsm();
+});
+
+let _vlsmRowCounter = 0;
+function addVlsmRow(name, hosts) {
+  const row = document.createElement('div');
+  row.className = 'row';
+  row.id = 'vlsm-row-' + (_vlsmRowCounter++);
+  row.style.alignItems = 'flex-end';
+  row.innerHTML = `
+    <div class="field" style="flex:2;">
+      <label>Name</label>
+      <input type="text" class="vlsm-name" placeholder="e.g. Sales" value="${escHtml(name || '')}">
+    </div>
+    <div class="field" style="flex:1; min-width:140px;">
+      <label>Hosts Needed</label>
+      <input type="number" class="vlsm-hosts" min="0" value="${hosts || ''}">
+    </div>
+    <div class="field" style="flex:0 0 auto; min-width:auto;">
+      <button type="button" class="row-remove-btn">✕</button>
+    </div>`;
+  vlsmRowsEl.appendChild(row);
+  row.querySelector('.vlsm-name').addEventListener('input', runVlsm);
+  row.querySelector('.vlsm-hosts').addEventListener('input', runVlsm);
+  row.querySelector('.row-remove-btn').addEventListener('click', () => { row.remove(); runVlsm(); });
+}
+document.getElementById('vlsm-add-row').addEventListener('click', () => addVlsmRow('', ''));
+
+function runVlsm() {
+  const baseOctets = parseIp(splitIpPrefix(vlsmBaseIp.value).ip);
+  const basePrefix = +vlsmNum.value;
+
+  if (!baseOctets) {
+    if (vlsmBaseIp.value.trim()) showMsg(vlsmBaseMsg, 'Enter a valid IPv4 base address, e.g. 192.168.0.0', false);
+    else hideMsg(vlsmBaseMsg);
+    vlsmResultsCard.style.display = 'none';
+    return;
+  }
+  hideMsg(vlsmBaseMsg);
+
+  const departments = Array.from(vlsmRowsEl.querySelectorAll('.row')).map(row => ({
+    name: row.querySelector('.vlsm-name').value.trim(),
+    hosts: Math.max(0, parseInt(row.querySelector('.vlsm-hosts').value, 10) || 0),
+  })).filter(d => d.name && d.hosts > 0);
+
+  if (departments.length === 0) {
+    showMsg(vlsmMsg, 'Add at least one department with a name and a host count above 0.', false);
+    vlsmResultsCard.style.display = 'none';
+    return;
+  }
+  hideMsg(vlsmMsg);
+
+  const plan = planVlsm(baseOctets, basePrefix, departments);
+  if (!plan.ok) {
+    showMsg(vlsmMsg, plan.error, false);
+    vlsmResultsCard.style.display = 'none';
+    return;
+  }
+
+  const baseSize = Math.pow(2, 32 - basePrefix);
+
+  document.getElementById('vlsm-summary').innerHTML =
+    `Base block <strong>${fmtIp(baseOctets)}/${basePrefix}</strong> holds ${baseSize.toLocaleString()} addresses. ` +
+    `${departments.length} department${departments.length > 1 ? 's' : ''} allocated` +
+    (plan.leftover
+      ? `, ${plan.leftover.size.toLocaleString()} address${plan.leftover.size > 1 ? 'es' : ''} left free for future growth (starting at ${fmtIp(plan.leftover.start)}).`
+      : ', using the entire block exactly — no room to add another department without re-planning.');
+
+  // ---- Proportional bar ----
+  const bar = document.getElementById('vlsm-bar');
+  bar.innerHTML = '';
+  plan.allocations.forEach((a, i) => {
+    const seg = document.createElement('div');
+    seg.className = 'seg';
+    seg.style.width = (a.size / baseSize * 100) + '%';
+    seg.style.background = VLSM_COLORS[i % VLSM_COLORS.length];
+    seg.title = `${a.name}: /${a.prefix} (${a.size.toLocaleString()} addresses)`;
+    seg.textContent = (a.size / baseSize * 100) > 6 ? a.name : '';
+    bar.appendChild(seg);
+  });
+  if (plan.leftover) {
+    const seg = document.createElement('div');
+    seg.className = 'seg leftover';
+    seg.style.width = (plan.leftover.size / baseSize * 100) + '%';
+    seg.title = `Unused: ${plan.leftover.size.toLocaleString()} addresses`;
+    seg.textContent = (plan.leftover.size / baseSize * 100) > 6 ? 'unused' : '';
+    bar.appendChild(seg);
+  }
+
+  // ---- Results table (input order, for readability) ----
+  const table = document.getElementById('vlsm-table');
+  const header = `<tr>
+    <th>Department</th><th>Assigned Block</th><th>Mask</th>
+    <th>Usable Range</th><th>Requested</th><th>Usable</th>
+  </tr>`;
+  const rows = plan.allocations.map((a, i) => `
+    <tr>
+      <td><span class="color-swatch" style="background:${VLSM_COLORS[i % VLSM_COLORS.length]}"></span>${escHtml(a.name)}</td>
+      <td class="mono">${fmtIp(a.network)}/${a.prefix}</td>
+      <td class="mono">${fmtIp(a.mask)}</td>
+      <td class="mono">${fmtIp(a.first)} – ${fmtIp(a.last)}</td>
+      <td>${a.requested.toLocaleString()}</td>
+      <td>${a.usable.toLocaleString()}${a.usable > a.requested ? ` <span style="color:var(--muted); font-size:0.75rem;">(+${(a.usable - a.requested).toLocaleString()} spare)</span>` : ''}</td>
+    </tr>`).join('');
+  table.innerHTML = header + rows;
+
+  // ---- Key points ----
+  const orderedNames = [...plan.allocations].sort((a, b) => a.allocOrder - b.allocOrder).map(a => `${escHtml(a.name)} (/${a.prefix})`);
+  const pts = [
+    `Allocated <strong>largest requirement first</strong>, in this order: ${orderedNames.join(' → ')}. (The table above stays in the order you typed them — allocation order and display order are different things, on purpose.)`,
+    `Each department gets the <strong>smallest block that still covers its request</strong> — host count rounded up to the next size that fits, so nothing is wasted by over-allocating.`,
+  ];
+  pts.push(plan.leftover
+    ? `${plan.leftover.size.toLocaleString()} addresses are left over at the end (from ${fmtIp(plan.leftover.start)}) — free to hand out later without touching any existing department's range.`
+    : `The plan uses the entire base block exactly.`);
+  document.getElementById('vlsm-points').innerHTML = '<ul>' + pts.map(p => `<li>${p}</li>`).join('') + '</ul>';
+
+  vlsmResultsCard.style.display = 'block';
+}
+
+// Seed with a worked example so the tab is immediately demonstrative.
+addVlsmRow('Sales', 50);
+addVlsmRow('Engineering', 25);
+addVlsmRow('IT', 10);
+addVlsmRow('Guest Wi-Fi', 5);
+
+// ── Split Equal Subnets tab ──────────────────────────────────────────────
+
+const splitBaseIp     = document.getElementById('split-base-ip');
+const splitSlider     = document.getElementById('split-base-slider');
+const splitNum        = document.getElementById('split-base-num');
+const splitLabel      = document.getElementById('split-base-display');
+const splitCountInput = document.getElementById('split-count');
+const splitMsg        = document.getElementById('split-msg');
+const splitResultsCard = document.getElementById('split-results-card');
+
+function syncSplitPrefix(v) { splitSlider.value = v; splitNum.value = v; splitLabel.textContent = '/' + v; }
+splitSlider.addEventListener('input', () => { syncSplitPrefix(+splitSlider.value); runSplit(); });
+splitNum.addEventListener('input', () => { syncSplitPrefix(Math.max(0, Math.min(32, +splitNum.value || 0))); runSplit(); });
+splitBaseIp.addEventListener('input', () => {
+  const { ip, prefix } = splitIpPrefix(splitBaseIp.value);
+  if (prefix !== null && !Number.isNaN(prefix) && prefix >= 0 && prefix <= 32) syncSplitPrefix(prefix);
+  runSplit();
+});
+splitCountInput.addEventListener('input', runSplit);
+
+function runSplit() {
+  const baseOctets = parseIp(splitIpPrefix(splitBaseIp.value).ip);
+  const basePrefix = +splitNum.value;
+  const count = Math.max(1, parseInt(splitCountInput.value, 10) || 1);
+
+  if (!baseOctets) {
+    if (splitBaseIp.value.trim()) showMsg(splitMsg, 'Enter a valid IPv4 base address, e.g. 192.168.0.0', false);
+    else hideMsg(splitMsg);
+    splitResultsCard.style.display = 'none';
+    return;
+  }
+
+  const newPrefix = prefixForEqualSplit(basePrefix, count);
+  if (newPrefix === null) {
+    showMsg(splitMsg, `Can't split /${basePrefix} into ${count} equal subnets — that would need more bits than an IPv4 address has. Try a bigger base block (smaller prefix number) or fewer subnets.`, false);
+    splitResultsCard.style.display = 'none';
+    return;
+  }
+  hideMsg(splitMsg);
+
+  const subnets = splitEqualSubnets(baseOctets, basePrefix, newPrefix);
+  const actualCount = subnets.length;
+
+  document.getElementById('split-summary').innerHTML =
+    actualCount === count
+      ? `/${basePrefix} → /${newPrefix}: exactly ${actualCount} equal subnets, ${subnets[0].usable.toLocaleString()} usable hosts each.`
+      : `/${basePrefix} → /${newPrefix}: you asked for ${count}, but subnets must be equal powers of two — this creates ${actualCount} (${actualCount - count} extra you can use later), ${subnets[0].usable.toLocaleString()} usable hosts each.`;
+
+  const bar = document.getElementById('split-bar');
+  bar.innerHTML = '';
+  subnets.forEach((s, i) => {
+    const seg = document.createElement('div');
+    seg.className = 'seg';
+    seg.style.width = (100 / actualCount) + '%';
+    seg.style.background = VLSM_COLORS[i % VLSM_COLORS.length];
+    seg.title = `${fmtIp(s.network)}/${newPrefix}`;
+    seg.textContent = (100 / actualCount) > 6 ? '#' + i : '';
+    bar.appendChild(seg);
+  });
+
+  const table = document.getElementById('split-table');
+  const header = `<tr><th>#</th><th>Network</th><th>Mask</th><th>Usable Range</th><th>Broadcast</th></tr>`;
+  const rows = subnets.map((s, i) => `
+    <tr>
+      <td><span class="color-swatch" style="background:${VLSM_COLORS[i % VLSM_COLORS.length]}"></span>${i}</td>
+      <td class="mono">${fmtIp(s.network)}/${newPrefix}</td>
+      <td class="mono">${fmtIp(s.mask)}</td>
+      <td class="mono">${fmtIp(s.first)} – ${fmtIp(s.last)}</td>
+      <td class="mono">${fmtIp(s.broadcast)}</td>
+    </tr>`).join('');
+  table.innerHTML = header + rows;
+
+  const pts = [
+    `${count} subnets needs ${Math.ceil(Math.log2(Math.max(count,1)))} extra bit${Math.ceil(Math.log2(Math.max(count,1)))===1?'':'s'} borrowed from the host portion (2^${newPrefix - basePrefix} ≥ ${count}), turning /${basePrefix} into /${newPrefix}.`,
+    `Each resulting block is the same fixed size — ${(Math.pow(2, 32-newPrefix)).toLocaleString()} addresses, ${subnets[0].usable.toLocaleString()} of them usable. Unlike VLSM, every subnet here is identical size regardless of how many hosts each one actually needs.`,
+  ];
+  if (actualCount !== count) {
+    pts.push(`Subnets can only come in powers of two, so asking for ${count} rounds up to ${actualCount} — the ${actualCount - count} extra ones aren't wasted, they're simply available for whatever you add next.`);
+  }
+  document.getElementById('split-points').innerHTML = '<ul>' + pts.map(p => `<li>${p}</li>`).join('') + '</ul>';
+
+  splitResultsCard.style.display = 'block';
+}
+
+// ── Supernet / Summarize tab ─────────────────────────────────────────────
+
+TERM_INFO.supernetWhy = {
+  title: 'How summarization works',
+  text: "Take the lowest and highest address across every network you list, then find how many leading bits those two addresses have in common — that's the prefix length of the smallest single block that contains all of them. Routers use this to advertise one summary route instead of many specific ones, keeping routing tables small. The tradeoff: the resulting block often also covers some addresses that aren't part of any of your actual networks — that's normal, and shown below as \"unused\" space.",
+};
+
+const supernetRowsEl = document.getElementById('supernet-rows');
+const supernetMsg = document.getElementById('supernet-msg');
+const supernetResultsCard = document.getElementById('supernet-results-card');
+
+let _supernetRowCounter = 0;
+function addSupernetRow(value) {
+  const row = document.createElement('div');
+  row.className = 'row';
+  row.id = 'supernet-row-' + (_supernetRowCounter++);
+  row.style.alignItems = 'flex-end';
+  row.innerHTML = `
+    <div class="field">
+      <label>Network</label>
+      <input type="text" class="supernet-net" placeholder="e.g. 192.168.0.0/26" value="${escHtml(value || '')}">
+    </div>
+    <div class="field" style="flex:0 0 auto; min-width:auto;">
+      <button type="button" class="row-remove-btn">✕</button>
+    </div>`;
+  supernetRowsEl.appendChild(row);
+  row.querySelector('.supernet-net').addEventListener('input', runSupernet);
+  row.querySelector('.row-remove-btn').addEventListener('click', () => { row.remove(); runSupernet(); });
+}
+document.getElementById('supernet-add-row').addEventListener('click', () => addSupernetRow(''));
+
+function runSupernet() {
+  const rawValues = Array.from(supernetRowsEl.querySelectorAll('.supernet-net'))
+    .map(el => el.value.trim())
+    .filter(v => v);
+
+  if (rawValues.length === 0) {
+    showMsg(supernetMsg, 'Add at least two networks (as ip/prefix, e.g. 192.168.0.0/26) to summarize.', false);
+    supernetResultsCard.style.display = 'none';
+    return;
+  }
+
+  const networks = [];
+  for (const raw of rawValues) {
+    const { ip, prefix } = splitIpPrefix(raw);
+    const octets = parseIp(ip);
+    if (!octets || prefix === null || Number.isNaN(prefix) || prefix < 0 || prefix > 32) {
+      showMsg(supernetMsg, `"${raw}" isn't a valid network — use the form ip/prefix, e.g. 192.168.0.0/26.`, false);
+      supernetResultsCard.style.display = 'none';
+      return;
+    }
+    networks.push({ octets, prefix, raw });
+  }
+
+  if (networks.length < 2) {
+    showMsg(supernetMsg, 'Add at least one more network — summarizing a single network is just that network.', false);
+    supernetResultsCard.style.display = 'none';
+    return;
+  }
+  hideMsg(supernetMsg);
+
+  const result = summarizeNetworks(networks);
+
+  document.getElementById('supernet-summary').innerHTML =
+    `The smallest block covering all ${networks.length} networks is <strong>${fmtIp(result.network)}/${result.prefix}</strong>.`;
+
+  const results = document.getElementById('supernet-results');
+  results.innerHTML =
+    tile('Supernet', fmtIp(result.network) + '/' + result.prefix) +
+    tile('Supernet Mask', fmtIp(cidrToMaskOctets(result.prefix))) +
+    tile('Total Size', Math.pow(2, 32 - result.prefix).toLocaleString() + ' addresses') +
+    tile('Unused Inside Supernet', result.wastedAddresses.toLocaleString() + ' addresses');
+
+  const table = document.getElementById('supernet-table');
+  const header = `<tr><th>You Entered</th><th>Actual Network</th><th>Fits In Supernet</th></tr>`;
+  const rows = result.ranges.map(r => `
+    <tr>
+      <td class="mono">${escHtml(r.raw)}</td>
+      <td class="mono">${fmtIp(r.netOctets)}/${r.prefix}${fmtIp(r.netOctets) !== r.raw.split('/')[0] ? ' <span style="color:var(--muted); font-size:0.75rem;">(you entered a non-network address; corrected)</span>' : ''}</td>
+      <td>✅</td>
+    </tr>`).join('');
+  table.innerHTML = header + rows;
+
+  const warnEl = document.getElementById('supernet-warnings');
+  if (result.overlaps.length > 0) {
+    showMsg(warnEl, '⚠ Overlapping input networks detected:\n' + result.overlaps.map(([a,b]) => `  • ${a}  overlaps  ${b}`).join('\n'), false);
+  } else {
+    hideMsg(warnEl);
+  }
+
+  const pts = [
+    `Lowest address (${fmtIp(intToOctets(Math.min(...result.ranges.map(r=>r.startInt))))}) and highest address (${fmtIp(intToOctets(Math.max(...result.ranges.map(r=>r.endInt))))}) share their first ${result.prefix} bits — that's the supernet's prefix.`,
+  ];
+  pts.push(result.wastedAddresses > 0
+    ? `The supernet also covers ${result.wastedAddresses.toLocaleString()} addresses outside your listed networks — normal when the networks don't perfectly tile a power-of-two block. A router announcing this supernet is implicitly claiming that extra space too.`
+    : `Your networks perfectly tile the supernet exactly — zero extra address space is implied by announcing this one summary route.`);
+  if (result.overlaps.length > 0) {
+    pts.push(`Two or more of your networks overlap each other (see the warning above) — that usually means a typo in one of the prefixes, not an intentional design.`);
+  }
+  document.getElementById('supernet-points').innerHTML = '<ul>' + pts.map(p => `<li>${p}</li>`).join('') + '</ul>';
+
+  supernetResultsCard.style.display = 'block';
+}
+
+// Seed with the classic textbook example — 4 /26s that tile a /24 exactly.
+addSupernetRow('192.168.0.0/26');
+addSupernetRow('192.168.0.64/26');
+addSupernetRow('192.168.0.128/26');
+addSupernetRow('192.168.0.192/26');
+
+// ── Initial render ────────────────────────────────────────────────────────
+runCalculator();
+runCompare();
+runVlsm();
+runSplit();
+runSupernet();
+</script>
+</body>
+</html>

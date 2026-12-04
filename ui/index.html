@@ -1,0 +1,1119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DataDiff Pro</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <style>
+    /* ── Reset & base ─────────────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:        #f4f6fb;
+      --surface:   #ffffff;
+      --border:    #dde1ef;
+      --text:      #1c2035;
+      --muted:     #6b7180;
+      --accent:    #4f5ef0;
+
+      --match-bg:      transparent;
+      --match-text:    #adb5c7;
+      --mismatch-bg:   rgba(220, 38, 38,  0.07);
+      --mismatch-text: #dc2626;
+      --equiv-bg:      rgba(37, 99, 235,  0.07);
+      --equiv-text:    #2563eb;
+      --extra-bg:      rgba(180, 83, 9,   0.07);
+      --extra-text:    #b45309;
+    }
+
+    body {
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 24px 20px 60px;
+    }
+
+    /* ── Header ───────────────────────────────────────────────────── */
+    header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 28px;
+    }
+    header h1 { font-size: 1.5rem; font-weight: 700; letter-spacing: -0.5px; }
+    header h1 span { color: var(--accent); }
+    header p { color: var(--muted); font-size: 0.85rem; margin-top: 2px; }
+
+    /* ── Layout helpers ───────────────────────────────────────────── */
+    .row   { display: flex; gap: 16px; }
+    .col   { display: flex; flex-direction: column; gap: 8px; flex: 1; }
+    .card  {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+    }
+
+    /* ── Vault "Load from Vault" row (datasets only, size-capped — see
+       the JS below for why this is deliberately bounded, not a general
+       vault browser) ─────────────────────────────────────────────── */
+    .vault-load-row { display: flex; gap: 6px; margin: 6px 0 8px; }
+    .vault-load-row select { flex: 1; font-size: 0.78rem; }
+    .vault-load-row button { font-size: 0.75rem; padding: 4px 10px; }
+    .vault-load-err {
+      display: none; max-width: 900px; margin: 0 auto 12px;
+      background: rgba(220,38,38,0.08); color: #b91c1c;
+      border: 1px solid rgba(220,38,38,0.3); border-radius: 8px;
+      padding: 10px 12px; font-size: 0.82rem;
+    }
+    .vault-load-err.show { display: block; }
+
+    /* ── Labels & selects ─────────────────────────────────────────── */
+    label {
+      font-size: 0.78rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    select {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 4px 8px;
+      font-size: 0.82rem;
+      cursor: pointer;
+    }
+    select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+    /* ── Textareas ────────────────────────────────────────────────── */
+    textarea {
+      width: 100%;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      font-family: 'Cascadia Code', 'Fira Code', 'Courier New', monospace;
+      font-size: 0.83rem;
+      resize: vertical;
+      min-height: 260px;
+      line-height: 1.6;
+      transition: border-color 0.15s;
+    }
+    textarea:focus {
+      outline: none;
+      border-color: var(--accent);
+    }
+    textarea::placeholder { color: var(--muted); opacity: 0.6; }
+
+    /* ── Collapsible sections ─────────────────────────────────────── */
+    .collapsible-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+      user-select: none;
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: var(--muted);
+      padding: 10px 0 6px;
+      border-top: 1px solid var(--border);
+      margin-top: 16px;
+    }
+    .collapsible-header:hover { color: var(--text); }
+    .collapsible-header .arrow {
+      font-size: 0.7rem;
+      transition: transform 0.2s;
+      display: inline-block;
+    }
+    .collapsible-header.open .arrow { transform: rotate(90deg); }
+    .collapsible-body {
+      display: none;
+      padding-top: 10px;
+    }
+    .collapsible-body.open { display: block; }
+    .collapsible-body textarea { min-height: 110px; }
+    .hint {
+      font-size: 0.75rem;
+      color: var(--muted);
+      margin-bottom: 6px;
+      line-height: 1.5;
+    }
+
+    /* ── Compare button ───────────────────────────────────────────── */
+    .actions {
+      display: flex;
+      justify-content: center;
+      gap: 12px;
+      margin: 22px 0;
+    }
+    button {
+      cursor: pointer;
+      border: none;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      padding: 10px 28px;
+      transition: opacity 0.15s, transform 0.1s;
+    }
+    button:active { transform: scale(0.97); }
+    #btn-compare {
+      background: var(--accent);
+      color: #fff;
+      min-width: 160px;
+    }
+    #btn-compare:hover { opacity: 0.88; }
+    #btn-compare:disabled { opacity: 0.45; cursor: not-allowed; }
+    #btn-export, #btn-export-csv, #btn-export-excel {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      display: none;
+    }
+    #btn-export:hover, #btn-export-csv:hover, #btn-export-excel:hover { border-color: var(--accent); color: var(--accent); }
+
+    /* ── Error banner ─────────────────────────────────────────────── */
+    #error-banner {
+      display: none;
+      background: rgba(220, 38, 38, 0.06);
+      border: 1px solid rgba(220, 38, 38, 0.3);
+      border-radius: 8px;
+      padding: 14px 18px;
+      color: #b91c1c;
+      font-size: 0.88rem;
+      white-space: pre-wrap;
+      line-height: 1.6;
+      margin-bottom: 20px;
+    }
+
+    /* ── Summary bar ──────────────────────────────────────────────── */
+    #summary-bar {
+      display: none;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 20px;
+    }
+    .pill {
+      border-radius: 20px;
+      padding: 6px 16px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .pill-count {
+      font-size: 1rem;
+      font-weight: 700;
+    }
+    .pill-match    { background: rgba(107,114,128,0.12); color: #6b7280; border: 1px solid rgba(107,114,128,0.2); }
+    .pill-mismatch { background: rgba(220,38,38,0.08);   color: #dc2626; border: 1px solid rgba(220,38,38,0.2); }
+    .pill-equiv    { background: rgba(37,99,235,0.08);   color: #2563eb; border: 1px solid rgba(37,99,235,0.2); }
+    .pill-extra    { background: rgba(180,83,9,0.08);    color: #b45309; border: 1px solid rgba(180,83,9,0.2); }
+
+    /* ── Strategy notes ───────────────────────────────────────────── */
+    #strategy-notes {
+      display: none;
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-bottom: 14px;
+      line-height: 1.7;
+    }
+    #strategy-notes span { font-weight: 600; color: var(--text); }
+
+    /* ── Results table ────────────────────────────────────────────── */
+    #results-section { display: none; }
+
+    .table-controls {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+    }
+    .table-controls label {
+      text-transform: none;
+      letter-spacing: 0;
+      font-size: 0.82rem;
+      font-weight: 500;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .table-controls input[type="checkbox"] {
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+    #filter-input {
+      margin-left: auto;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-size: 0.82rem;
+      width: 220px;
+    }
+    #filter-input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+    .table-wrap {
+      overflow-x: auto;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.83rem;
+    }
+    thead th {
+      background: var(--surface);
+      color: var(--muted);
+      text-align: left;
+      padding: 10px 14px;
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 1;
+    }
+    tbody tr { border-bottom: 1px solid var(--border); }
+    tbody tr:last-child { border-bottom: none; }
+    tbody td {
+      padding: 9px 14px;
+      vertical-align: top;
+      word-break: break-word;
+    }
+    /* Row colour coding */
+    tr.row-mismatch { background: var(--mismatch-bg); }
+    tr.row-equiv    { background: var(--equiv-bg); }
+    tr.row-extra    { background: var(--extra-bg); }
+
+    tr.group-header td {
+      background: var(--card-bg);
+      border-top: 2px solid var(--border);
+      padding: 6px 10px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      font-family: monospace;
+      color: var(--text);
+      cursor: pointer;
+      user-select: none;
+    }
+    tr.group-header:hover td { background: var(--hover-bg, rgba(0,0,0,0.04)); }
+    tr.group-header .group-arrow { display: inline-block; margin-right: 6px; transition: transform 0.15s; }
+    tr.group-header.collapsed .group-arrow { transform: rotate(-90deg); }
+
+    td.path  { font-family: monospace; font-size: 0.8rem; color: var(--text); max-width: 320px; }
+    td.value { font-family: monospace; font-size: 0.8rem; }
+    td.left  { color: #b91c1c; }
+    td.right { color: #15803d; }
+    td.match-val { color: var(--muted); }
+
+    /* Left-border stripe for instant side identification */
+    tr.row-mismatch td.value.left  { border-left: 3px solid rgba(220,38,38,0.5); padding-left: 11px; }
+    tr.row-mismatch td.value.right { border-left: 3px solid rgba(21,128,61,0.5); padding-left: 11px; }
+
+    .badge {
+      display: inline-block;
+      border-radius: 4px;
+      padding: 2px 7px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.4px;
+    }
+    .badge-MATCH      { background: rgba(107,114,128,0.12); color: #6b7280; }
+    .badge-MISMATCH   { background: rgba(220,38,38,0.12);   color: #dc2626; }
+    .badge-EQUIVALENT { background: rgba(37,99,235,0.12);   color: #2563eb; }
+    .badge-EXTRA_LEFT { background: rgba(180,83,9,0.12);    color: #b45309; }
+    .badge-EXTRA_RIGHT{ background: rgba(180,83,9,0.12);    color: #b45309; }
+
+    /* null / undefined display */
+    .null-val { color: var(--muted); font-style: italic; }
+
+    /* ── Warnings banner ──────────────────────────────────────────── */
+    #warnings-banner {
+      display: none;
+      background: rgba(180, 83, 9, 0.06);
+      border: 1px solid rgba(180, 83, 9, 0.3);
+      border-radius: 8px;
+      padding: 12px 16px;
+      color: #92400e;
+      font-size: 0.85rem;
+      white-space: pre-wrap;
+      line-height: 1.6;
+      margin-bottom: 14px;
+    }
+    #warnings-banner strong { display: block; margin-bottom: 4px; }
+
+    /* ── Trace cell ───────────────────────────────────────────────── */
+    td.trace-col {
+      font-size: 0.73rem;
+      color: var(--muted);
+      font-family: monospace;
+      max-width: 180px;
+      word-break: break-word;
+    }
+    td.trace-col .trace-tag {
+      display: inline-block;
+      background: rgba(79,94,240,0.08);
+      color: #4f5ef0;
+      border-radius: 3px;
+      padding: 1px 5px;
+      font-size: 0.7rem;
+      margin: 1px 1px 1px 0;
+    }
+
+    /* Spinner */
+    #spinner {
+      display: none;
+      width: 20px; height: 20px;
+      border: 3px solid var(--border);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+      vertical-align: middle;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* Responsive */
+    @media (max-width: 700px) {
+      .row { flex-direction: column; }
+      #filter-input { width: 100%; margin-left: 0; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- ── Header ──────────────────────────────────────────────────────────── -->
+<header>
+  <div>
+    <h1>Data<span>Diff</span> Pro</h1>
+    <p>Deep smart diff for JSON, XML &amp; CSV — nested objects, list keys, equivalence rules</p>
+  </div>
+</header>
+
+<!-- ── Input panels ────────────────────────────────────────────────────── -->
+<div class="row">
+
+  <!-- Left -->
+  <div class="col card">
+    <label>
+      Left Input
+      <select id="left-format">
+        <option value="json">JSON</option>
+        <option value="xml">XML</option>
+        <option value="csv">CSV</option>
+        <option value="yaml">YAML</option>
+        <option value="env">.env</option>
+      </select>
+    </label>
+    <div class="vault-load-row">
+      <select id="left-vault-select"><option value="">— load from Vault —</option></select>
+      <button id="left-vault-load" type="button">Load</button>
+    </div>
+    <textarea id="left-data" placeholder='Paste JSON, XML, CSV, YAML, or .env here…
+Example:
+{
+  "name": "Alice",
+  "score": 95
+}'></textarea>
+  </div>
+
+  <!-- Right -->
+  <div class="col card">
+    <label>
+      Right Input
+      <select id="right-format">
+        <option value="json">JSON</option>
+        <option value="xml">XML</option>
+        <option value="csv">CSV</option>
+        <option value="yaml">YAML</option>
+        <option value="env">.env</option>
+      </select>
+    </label>
+    <div class="vault-load-row">
+      <select id="right-vault-select"><option value="">— load from Vault —</option></select>
+      <button id="right-vault-load" type="button">Load</button>
+    </div>
+    <textarea id="right-data" placeholder='Paste JSON, XML, CSV, YAML, or .env here…
+Example:
+{
+  "name": "Alice",
+  "score": "95.0"
+}'></textarea>
+  </div>
+
+</div>
+<div id="vault-load-err" class="vault-load-err"></div>
+
+<!-- ── Optional: Field Mapper ──────────────────────────────────────────── -->
+<div class="card" style="margin-top:16px;">
+  <div class="collapsible-header" id="toggle-mapper">
+    <span class="arrow">▶</span> Field Mapper
+    <span style="font-weight:400; font-size:0.78rem; margin-left:4px;">(optional — rename fields before diffing)</span>
+  </div>
+  <div class="collapsible-body" id="body-mapper">
+    <div style="display:flex; align-items:flex-start; gap:16px; margin-bottom:8px; flex-wrap:wrap;">
+      <p class="hint" style="margin-bottom:0; flex:1; min-width:220px;">
+        One mapping per line: <code>source_path,target_path</code><br>
+        Dot notation for nested fields: <code>user.address.city,person.location.city</code><br>
+        Lines starting with <code>#</code> are ignored.
+      </p>
+      <div style="display:flex; flex-direction:column; gap:8px; flex-shrink:0;">
+        <div style="display:flex; flex-direction:column; gap:4px;">
+          <label style="text-transform:none; letter-spacing:0; font-size:0.78rem; font-weight:600; color:var(--muted);">Apply direction</label>
+          <select id="mapper-direction" style="font-size:0.82rem;">
+            <option value="left_to_right">Left → Right (rename left to match right)</option>
+            <option value="right_to_left">Right → Left (rename right to match left)</option>
+          </select>
+        </div>
+        <div style="display:flex; flex-direction:column; gap:4px;">
+          <label style="text-transform:none; letter-spacing:0; font-size:0.78rem; font-weight:600; color:var(--muted);">Multi-match rule</label>
+          <select id="multi-match-rule" style="font-size:0.82rem;"
+                  title="What to do when a mapped path resolves to multiple values (e.g. inside a list).">
+            <option value="keep_list">Keep list — return all matches</option>
+            <option value="flatten">Flatten — expand list values individually</option>
+            <option value="pick_first">Pick first — use only the first match</option>
+          </select>
+        </div>
+        <label style="text-transform:none; letter-spacing:0; font-size:0.78rem; font-weight:500; color:var(--muted); cursor:pointer; display:flex; align-items:center; gap:6px;"
+               title="When enabled, the comparison fails if a declared mapping source path is not found in the data. Helpful to catch typos in your mapping rules.">
+          <input type="checkbox" id="strict-mode" style="accent-color:var(--accent); cursor:pointer;">
+          Strict Mode — fail on missing mapping paths
+        </label>
+      </div>
+    </div>
+    <textarea id="mapper-csv" placeholder="# Example:
+banks,BankData
+nominee.nomineeName,nominee.name
+user.address.city,person.location.city"></textarea>
+  </div>
+</div>
+
+<!-- ── Optional: Environment / Rules ───────────────────────────────────── -->
+<div class="card" style="margin-top:10px;">
+  <div class="collapsible-header" id="toggle-env">
+    <span class="arrow">▶</span> Environment / Rules
+    <span style="font-weight:400; font-size:0.78rem; margin-left:4px;">(optional — equivalence rules &amp; list keys)</span>
+  </div>
+  <div class="collapsible-body" id="body-env">
+    <!-- Record key shortcut -->
+    <div style="display:flex; gap:12px; margin-bottom:10px; flex-wrap:wrap;">
+      <div style="flex:1; min-width:180px; display:flex; flex-direction:column; gap:4px;">
+        <label style="text-transform:none; letter-spacing:0; font-size:0.78rem; font-weight:600; color:var(--muted);">
+          Source Record Key <span style="font-weight:400;">(optional)</span>
+        </label>
+        <input type="text" id="source-record-key"
+               placeholder="e.g. user_id, id, sku"
+               style="font-size:0.85rem; padding:6px 8px; border:1px solid var(--border); border-radius:6px; background:var(--bg); color:var(--fg); width:100%; box-sizing:border-box;" />
+      </div>
+      <div style="flex:1; min-width:180px; display:flex; flex-direction:column; gap:4px;">
+        <label style="text-transform:none; letter-spacing:0; font-size:0.78rem; font-weight:600; color:var(--muted);">
+          Target Record Key <span style="font-weight:400;">(optional)</span>
+        </label>
+        <input type="text" id="target-record-key"
+               placeholder="e.g. uid, id, sku"
+               style="font-size:0.85rem; padding:6px 8px; border:1px solid var(--border); border-radius:6px; background:var(--bg); color:var(--fg); width:100%; box-sizing:border-box;" />
+      </div>
+    </div>
+    <p class="hint" style="margin-top:0; margin-bottom:10px;">
+      Field that uniquely identifies each record in a list. If source and target use different names, enter both — the rename rule is added to the field mapper automatically.
+    </p>
+    <p class="hint">
+      Advanced: paste a full YAML config below. See the <code>environments/example.yaml</code> in the repo for the full format.
+    </p>
+    <textarea id="env-yaml" placeholder="# Example:
+equivalence_rules:
+  - [pending, in_progress]
+  - [USD, usd, US Dollar]
+
+list_keys:
+  nominees: [nomineeName, percent]
+  accounts: [accountId]"></textarea>
+  </div>
+</div>
+
+<!-- ── Actions ─────────────────────────────────────────────────────────── -->
+<div class="actions" style="flex-direction:column; align-items:center; gap:10px;">
+  <div style="display:flex; align-items:center; gap:16px;">
+    <button id="btn-compare">
+      <span id="spinner"></span>
+      Compare
+    </button>
+    <span id="bg-status" style="font-size:0.8rem;opacity:0.8;margin-left:8px;"></span>
+    <button id="btn-export">⬇ Export JSON</button>
+    <button id="btn-export-csv">⬇ Export CSV</button>
+    <button id="btn-export-excel">⬇ Export Excel</button>
+  </div>
+  <label style="display:flex; align-items:center; gap:8px; font-size:0.82rem; font-weight:500; color:var(--muted); text-transform:none; letter-spacing:0; cursor:pointer;"
+         title="Recursively parse any string-valued fields that contain JSON or XML into real objects before diffing. Useful when data has fields stored as escaped JSON/XML strings.">
+    <input type="checkbox" id="deep-mode" style="accent-color:var(--accent); cursor:pointer; width:15px; height:15px;">
+    Deep Mode — expand string-encoded JSON / XML values before comparing
+  </label>
+  <label style="display:flex; align-items:center; gap:8px; font-size:0.82rem; font-weight:500; color:var(--muted); text-transform:none; letter-spacing:0; cursor:pointer;"
+         title="When a field is null or empty string on one side and completely absent on the other, treat it as EQUIVALENT instead of EXTRA_LEFT / EXTRA_RIGHT. Useful when null fields are intentionally dropped.">
+    <input type="checkbox" id="null-missing-equiv" style="accent-color:var(--accent); cursor:pointer; width:15px; height:15px;">
+    Treat null / empty as equivalent to missing field
+  </label>
+</div>
+
+<!-- ── Error banner ────────────────────────────────────────────────────── -->
+<div id="error-banner"></div>
+
+<!-- ── Summary bar ─────────────────────────────────────────────────────── -->
+<div id="summary-bar">
+  <div class="pill pill-match">
+    <span class="pill-count" id="count-match">0</span> Matched
+  </div>
+  <div class="pill pill-mismatch">
+    <span class="pill-count" id="count-mismatch">0</span> Mismatched
+  </div>
+  <div class="pill pill-equiv">
+    <span class="pill-count" id="count-equiv">0</span> Equivalent
+  </div>
+  <div class="pill pill-extra">
+    <span class="pill-count" id="count-extra">0</span> Extra
+  </div>
+</div>
+
+<!-- ── List strategy notes ─────────────────────────────────────────────── -->
+<div id="strategy-notes"></div>
+
+<!-- ── Warnings banner ─────────────────────────────────────────────────── -->
+<div id="warnings-banner"></div>
+
+<!-- ── Results table ───────────────────────────────────────────────────── -->
+<div id="results-section">
+  <div class="table-controls">
+    <label><input type="checkbox" id="hide-match" checked> Hide Matches</label>
+    <label><input type="checkbox" id="show-mismatch" checked> Mismatches</label>
+    <label><input type="checkbox" id="show-equiv" checked> Equivalent</label>
+    <label><input type="checkbox" id="show-extra" checked> Extra</label>
+    <label><input type="checkbox" id="show-trace"> Show Trace</label>
+    <input type="text" id="filter-input" placeholder="Filter by path…" />
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th style="width:28%">Path</th>
+          <th style="width:25%; border-right:2px solid var(--border)">← Left Value</th>
+          <th style="width:25%">Right Value →</th>
+          <th style="width:11%">Status</th>
+          <th id="th-trace" style="width:11%; display:none;">Trace</th>
+        </tr>
+      </thead>
+      <tbody id="results-body"></tbody>
+    </table>
+  </div>
+</div>
+
+
+<script>
+  // ── State ────────────────────────────────────────────────────────────
+  let _lastResult = null;   // raw API response, used by Export
+
+  // ── Collapsible sections ─────────────────────────────────────────────
+  function setupCollapsible(toggleId, bodyId) {
+    const toggle = document.getElementById(toggleId);
+    const body   = document.getElementById(bodyId);
+    toggle.addEventListener('click', () => {
+      const open = body.classList.toggle('open');
+      toggle.classList.toggle('open', open);
+    });
+  }
+  setupCollapsible('toggle-mapper', 'body-mapper');
+  setupCollapsible('toggle-env',    'body-env');
+
+  // ── Compare ──────────────────────────────────────────────────────────
+  document.getElementById('btn-compare').addEventListener('click', runCompare);
+
+  async function runCompare() {
+    const btn     = document.getElementById('btn-compare');
+    const spinner = document.getElementById('spinner');
+
+    // Collect inputs
+    const srcKey    = document.getElementById('source-record-key').value.trim();
+    const tgtKey    = document.getElementById('target-record-key').value.trim();
+    let envYaml     = document.getElementById('env-yaml').value || '';
+    let mapperCsv   = document.getElementById('mapper-csv').value || '';
+
+    if (srcKey || tgtKey) {
+      // The post-mapping key name is the target key (or source key if only one given)
+      const resolvedKey = tgtKey || srcKey;
+
+      // Inject list_keys into YAML unless the user already wrote it manually
+      if (!envYaml.includes('list_keys:')) {
+        const keys    = resolvedKey.split(',').map(k => k.trim()).filter(Boolean);
+        const keyLine = `list_keys:\n  records: [${keys.join(', ')}]`;
+        envYaml = envYaml ? envYaml + '\n' + keyLine : keyLine;
+      }
+
+      // If keys differ, auto-add the rename rule to mapper_csv
+      if (srcKey && tgtKey && srcKey !== tgtKey) {
+        const srcKeys = srcKey.split(',').map(k => k.trim()).filter(Boolean);
+        const tgtKeys = tgtKey.split(',').map(k => k.trim()).filter(Boolean);
+        const newRules = srcKeys
+          .map((s, i) => `${s},${tgtKeys[i] || tgtKeys[0]}`)
+          .filter(rule => !mapperCsv.includes(rule));
+        if (newRules.length) {
+          mapperCsv = mapperCsv ? mapperCsv + '\n' + newRules.join('\n') : newRules.join('\n');
+        }
+      }
+    }
+
+    const payload = {
+      left_data:        document.getElementById('left-data').value,
+      right_data:       document.getElementById('right-data').value,
+      left_format:      document.getElementById('left-format').value,
+      right_format:     document.getElementById('right-format').value,
+      mapper_csv:       mapperCsv   || null,
+      mapper_direction: document.getElementById('mapper-direction').value,
+      strict_mode:      document.getElementById('strict-mode').checked,
+      multi_match_rule: document.getElementById('multi-match-rule').value,
+      deep_mode:               document.getElementById('deep-mode').checked,
+      null_missing_equivalent: document.getElementById('null-missing-equiv').checked,
+      environment_yaml:        envYaml || null,
+    };
+
+    // UI: loading state
+    btn.disabled = true;
+    spinner.style.display = 'inline-block';
+    hideError();
+    hideResults();
+
+    try {
+      // Big inputs run as a background job (roadmap D2): queued, diffed by the worker, result kept 7 days.
+      const big = payload.left_data.length + payload.right_data.length > BACKGROUND_THRESHOLD;
+      const data = big ? await compareInBackground(payload) : await (await fetch('api/v1/compare', {
+        method:  'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body:    JSON.stringify(payload),
+      })).json();
+
+      if (!data.ok) {
+        showError(data.error || 'An unknown error occurred.');
+        return;
+      }
+
+      _lastResult = data;
+      renderResults(data);
+
+    } catch (err) {
+      showError(
+        'Could not reach the server.\n' +
+        'Make sure the container is running: docker-compose up\n' +
+        `Detail: ${err.message}`
+      );
+    } finally {
+      btn.disabled = false;
+      spinner.style.display = 'none';
+    }
+  }
+
+  // ── Background compare (roadmap D2) ─────────────────────────────────
+  const BACKGROUND_THRESHOLD = 2 * 1024 * 1024;  // characters of input on both sides together
+
+  async function compareInBackground(payload) {
+    const status = document.getElementById('bg-status');
+    const sub = await (await fetch('api/v1/jobs', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(Object.assign({ type: 'compare' }, payload)),
+    })).json();
+    if (!sub.ok) return sub;
+    try {
+      for (;;) {
+        await new Promise(r => setTimeout(r, 1000));
+        const st = await (await fetch(sub.status_url)).json();
+        if (!st.ok) return st;
+        if (status) status.textContent = `Large input — running in the background: ${st.phase || st.status}…`;
+        if (st.status === 'done') return await (await fetch(sub.result_url)).json();
+        if (st.status === 'failed' || st.status === 'cancelled')
+          return { ok: false, error: st.error || `The compare job was ${st.status}.` };
+      }
+    } finally {
+      if (status) status.textContent = '';
+    }
+  }
+
+  // ── Render ───────────────────────────────────────────────────────────
+  function renderResults(data) {
+    // Summary pills
+    const s = data.summary || {};
+    document.getElementById('count-match').textContent    = s.MATCH      || 0;
+    document.getElementById('count-mismatch').textContent = s.MISMATCH   || 0;
+    document.getElementById('count-equiv').textContent    = s.EQUIVALENT || 0;
+    document.getElementById('count-extra').textContent    = (s.EXTRA_LEFT || 0) + (s.EXTRA_RIGHT || 0);
+    document.getElementById('summary-bar').style.display  = 'flex';
+
+    // List strategy notes + deep mode indicator
+    const notesEl = document.getElementById('strategy-notes');
+    const parts = [];
+    if (data.meta && data.meta.deep_mode) {
+      parts.push('<span>Deep Mode active</span> — string-encoded JSON/XML fields were expanded before diffing');
+    }
+    if (data.meta && data.meta.mapping_applied) {
+      const dir = data.meta.mapper_direction === 'right_to_left'
+        ? 'Right → Left' : 'Left → Right';
+      const strictTag = data.meta.strict_mode ? ' · <span>Strict</span>' : '';
+      parts.push(`<span>Mapping applied</span> (${dir})${strictTag}`);
+    }
+    if (data.list_strategies && data.list_strategies.length > 0) {
+      parts.push('<span>List key strategies:</span> ' +
+        data.list_strategies.map(s => escHtml(s)).join(' · '));
+    }
+    if (parts.length > 0) {
+      notesEl.innerHTML = parts.join(' &nbsp;|&nbsp; ');
+      notesEl.style.display = 'block';
+    } else {
+      notesEl.style.display = 'none';
+    }
+
+    // Warnings banner
+    const warnEl = document.getElementById('warnings-banner');
+    const warnings = data.warnings || [];
+    if (warnings.length > 0) {
+      warnEl.innerHTML =
+        `<strong>⚠ Mapping Warnings (${warnings.length})</strong>` +
+        warnings.map(w => escHtml(w)).join('\n');
+      warnEl.style.display = 'block';
+    } else {
+      warnEl.style.display = 'none';
+    }
+
+    // Table rows
+    buildTable(data.records || []);
+
+    document.getElementById('results-section').style.display  = 'block';
+    document.getElementById('btn-export').style.display       = 'inline-block';
+    document.getElementById('btn-export-csv').style.display   = 'inline-block';
+    document.getElementById('btn-export-excel').style.display = 'inline-block';
+  }
+
+  function recordGroupKey(path) {
+    // Extract the first bracketed segment as the group key, e.g. "[uid=101]"
+    // Paths without brackets belong to the "(root)" group.
+    const m = path.match(/^(\[[^\]]+\])/);
+    return m ? m[1] : '(root)';
+  }
+
+  function buildTable(records) {
+    const hideMatch    = document.getElementById('hide-match').checked;
+    const showMismatch = document.getElementById('show-mismatch').checked;
+    const showEquiv    = document.getElementById('show-equiv').checked;
+    const showExtra    = document.getElementById('show-extra').checked;
+    const showTrace    = document.getElementById('show-trace').checked;
+    const filterText   = document.getElementById('filter-input').value.toLowerCase();
+    const colCount     = showTrace ? 5 : 4;
+
+    // Show/hide trace column header
+    document.getElementById('th-trace').style.display = showTrace ? '' : 'none';
+
+    const tbody = document.getElementById('results-body');
+    tbody.innerHTML = '';
+
+    // ── Group filtered records by record key ──────────────────────────────
+    const groups = new Map(); // groupKey → [{rec, rowHtml}]
+    for (const rec of records) {
+      const status = rec.status;
+      if (status === 'MATCH'      &&  hideMatch)    continue;
+      if (status === 'MISMATCH'   && !showMismatch) continue;
+      if (status === 'EQUIVALENT' && !showEquiv)    continue;
+      if ((status === 'EXTRA_LEFT' || status === 'EXTRA_RIGHT') && !showExtra) continue;
+      if (filterText && !rec.path.toLowerCase().includes(filterText)) continue;
+
+      const groupKey = recordGroupKey(rec.path);
+      if (!groups.has(groupKey)) groups.set(groupKey, []);
+      groups.get(groupKey).push(rec);
+    }
+
+    if (groups.size === 0) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td colspan="${colCount}" style="text-align:center; color:var(--muted); padding:24px;">
+        No records match the current filters.</td>`;
+      tbody.appendChild(tr);
+      return;
+    }
+
+    // ── Render each group ─────────────────────────────────────────────────
+    for (const [groupKey, recs] of groups) {
+      // Count issues vs matches for the header badges
+      const issueStatuses = new Set(['MISMATCH','EXTRA_LEFT','EXTRA_RIGHT','KEY_MISSING']);
+      const issueCount = recs.filter(r => issueStatuses.has(r.status)).length;
+      const matchCount = recs.filter(r => r.status === 'MATCH').length;
+      const equivCount = recs.filter(r => r.status === 'EQUIVALENT').length;
+
+      const badgeParts = [];
+      if (issueCount) badgeParts.push(`<span class="badge badge-MISMATCH">${issueCount} issue${issueCount>1?'s':''}</span>`);
+      if (equivCount) badgeParts.push(`<span class="badge badge-EQUIVALENT">${equivCount} equiv</span>`);
+      if (matchCount) badgeParts.push(`<span class="badge badge-MATCH">${matchCount} match</span>`);
+
+      // Group header row
+      const headerTr = document.createElement('tr');
+      headerTr.className = 'group-header';
+      headerTr.dataset.group = groupKey;
+      headerTr.innerHTML = `<td colspan="${colCount}">
+        <span class="group-arrow">▼</span>${escHtml(groupKey)}
+        <span style="margin-left:10px; font-weight:400;">${badgeParts.join(' ')}</span>
+      </td>`;
+      headerTr.addEventListener('click', () => {
+        const isCollapsed = headerTr.classList.toggle('collapsed');
+        tbody.querySelectorAll(`tr[data-member="${CSS.escape(groupKey)}"]`)
+             .forEach(r => r.style.display = isCollapsed ? 'none' : '');
+      });
+      tbody.appendChild(headerTr);
+
+      // Data rows
+      for (const rec of recs) {
+        const status = rec.status;
+        const tr = document.createElement('tr');
+        tr.className = rowClass(status);
+        tr.dataset.member = groupKey;
+
+        const fieldPath = stripGroupPrefix(rec.path, groupKey);
+        const depth = pathDepth(fieldPath);
+        const indent = depth > 0 ? `style="padding-left:${6 + depth * 14}px"` : '';
+
+        const traceCell = showTrace
+          ? `<td class="trace-col" style="display:table-cell">${formatTrace(rec.trace)}</td>`
+          : `<td class="trace-col" style="display:none"></td>`;
+
+        tr.innerHTML =
+          `<td class="path" ${indent}>${escHtml(fieldPath)}</td>` +
+          `<td class="value ${valueClass(status, 'left')}" style="border-right:1px solid var(--border)">${formatValue(rec.left_value, status, 'left')}</td>` +
+          `<td class="value ${valueClass(status, 'right')}">${formatValue(rec.right_value, status, 'right')}</td>` +
+          `<td><span class="badge badge-${escHtml(status)}">${escHtml(status.replace(/_/g, ' '))}</span></td>` +
+          traceCell;
+
+        tbody.appendChild(tr);
+      }
+    }
+  }
+
+  function formatTrace(trace) {
+    if (!trace) return '—';
+    const tags = [];
+    if (trace.equivalence_rule)
+      tags.push(`<span class="trace-tag">≈ ${escHtml(trace.equivalence_rule)}</span>`);
+    if (trace.type_mismatch)
+      tags.push(`<span class="trace-tag">type: ${escHtml(trace.type_mismatch)}</span>`);
+    if (trace.list_strategy)
+      tags.push(`<span class="trace-tag">key: ${escHtml(trace.list_strategy)}</span>`);
+    if (trace.list_key_values) {
+      const kv = Object.entries(trace.list_key_values)
+        .map(([k, v]) => `${k}=${v}`).join(', ');
+      tags.push(`<span class="trace-tag">${escHtml(kv)}</span>`);
+    }
+    return tags.length ? tags.join(' ') : '—';
+  }
+
+  function rowClass(status) {
+    if (status === 'MISMATCH')              return 'row-mismatch';
+    if (status === 'EQUIVALENT')            return 'row-equiv';
+    if (status === 'EXTRA_LEFT' ||
+        status === 'EXTRA_RIGHT')           return 'row-extra';
+    return '';
+  }
+
+  function valueClass(status, side) {
+    if (status === 'MATCH') return 'match-val';
+    if (side === 'left'  && (status === 'MISMATCH' || status === 'EXTRA_LEFT'))  return 'left';
+    if (side === 'right' && (status === 'MISMATCH' || status === 'EXTRA_RIGHT')) return 'right';
+    return '';
+  }
+
+  function formatValue(val, status, side) {
+    if (val === null || val === undefined) {
+      // Show a meaningful placeholder for EXTRA rows so it's clear which side is missing
+      if (status === 'EXTRA_LEFT'  && side === 'right')
+        return '<span class="null-val" style="font-size:0.75rem">not present</span>';
+      if (status === 'EXTRA_RIGHT' && side === 'left')
+        return '<span class="null-val" style="font-size:0.75rem">not present</span>';
+      return '<span class="null-val">—</span>';
+    }
+    if (typeof val === 'object') {
+      return `<span title="${escHtml(JSON.stringify(val, null, 2))}">${escHtml(JSON.stringify(val))}</span>`;
+    }
+    return escHtml(String(val));
+  }
+
+  function pathDepth(path) {
+    // Count nesting level by dots that appear outside of [...] brackets
+    let depth = 0, inBracket = 0;
+    for (const ch of path) {
+      if (ch === '[') inBracket++;
+      else if (ch === ']') inBracket--;
+      else if (ch === '.' && inBracket === 0) depth++;
+    }
+    return depth;
+  }
+
+  function stripGroupPrefix(path, groupKey) {
+    // Remove the record-group prefix from a path so data rows show only the
+    // field path.  e.g. "[uid=101].profile_info.name" → "profile_info.name"
+    if (groupKey === '(root)') return path;
+    if (path.startsWith(groupKey)) {
+      return path.slice(groupKey.length).replace(/^\./, '');
+    }
+    return path;
+  }
+
+  // ── Filter / toggle listeners ─────────────────────────────────────────
+  ['hide-match','show-mismatch','show-equiv','show-extra','show-trace'].forEach(id => {
+    document.getElementById(id).addEventListener('change', () => {
+      if (_lastResult) buildTable(_lastResult.records || []);
+    });
+  });
+  document.getElementById('filter-input').addEventListener('input', () => {
+    if (_lastResult) buildTable(_lastResult.records || []);
+  });
+
+  // ── Export ───────────────────────────────────────────────────────────
+  document.getElementById('btn-export').addEventListener('click', () => {
+    if (!_lastResult) return;
+    const blob = new Blob(
+      [JSON.stringify(_lastResult, null, 2)],
+      { type: 'application/json' }
+    );
+    const url = URL.createObjectURL(blob);
+    const a   = document.createElement('a');
+    a.href     = url;
+    a.download = 'datadiff-result.json';
+    a.click();
+    URL.revokeObjectURL(url);
+  });
+
+  // ── Export CSV ───────────────────────────────────────────────────────
+  document.getElementById('btn-export-csv').addEventListener('click', () => {
+    if (!_lastResult) return;
+    const rows = [['Path', 'Left Value', 'Right Value', 'Status', 'Trace']];
+    (_lastResult.records || []).forEach(r => {
+      const traceStr = r.trace ? JSON.stringify(r.trace) : '';
+      rows.push([r.path, r.left_value ?? '', r.right_value ?? '', r.status, traceStr]);
+    });
+    const csv = rows.map(row =>
+      row.map(cell => {
+        const s = String(cell).replace(/"/g, '""');
+        return /[",\n\r]/.test(s) ? `"${s}"` : s;
+      }).join(',')
+    ).join('\r\n');
+    const blob = new Blob([csv], { type: 'text/csv' });
+    const url  = URL.createObjectURL(blob);
+    const a    = document.createElement('a');
+    a.href     = url;
+    a.download = 'datadiff-report.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+  });
+
+  // ── Export Excel ─────────────────────────────────────────────────────
+  document.getElementById('btn-export-excel').addEventListener('click', () => {
+    if (!_lastResult) return;
+    const rows = [['Path', 'Left Value', 'Right Value', 'Status', 'Trace']];
+    (_lastResult.records || []).forEach(r => {
+      const traceStr = r.trace ? JSON.stringify(r.trace) : '';
+      rows.push([r.path, r.left_value ?? '', r.right_value ?? '', r.status, traceStr]);
+    });
+    const ws = XLSX.utils.aoa_to_sheet(rows);
+    // Column widths
+    ws['!cols'] = [{ wch: 50 }, { wch: 30 }, { wch: 30 }, { wch: 14 }, { wch: 30 }];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'DataDiff Report');
+    XLSX.writeFile(wb, 'datadiff-report.xlsx');
+  });
+
+  // ── Helpers ──────────────────────────────────────────────────────────
+  function showError(msg) {
+    const el = document.getElementById('error-banner');
+    el.textContent   = msg;
+    el.style.display = 'block';
+  }
+  function hideError() {
+    document.getElementById('error-banner').style.display = 'none';
+  }
+  function hideResults() {
+    document.getElementById('summary-bar').style.display    = 'none';
+    document.getElementById('strategy-notes').style.display = 'none';
+    document.getElementById('warnings-banner').style.display = 'none';
+    document.getElementById('results-section').style.display = 'none';
+    document.getElementById('btn-export').style.display       = 'none';
+    document.getElementById('btn-export-csv').style.display   = 'none';
+    document.getElementById('btn-export-excel').style.display = 'none';
+  }
+  function escHtml(str) {
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  // ── Load from Vault (datasets only, size-capped) ───────────────────────
+  // Same-origin call directly to the Vault tool's endpoint — the same
+  // cross-tool pattern Schema Map's Compare feature already uses to call
+  // DataDiff Pro's own /compare endpoint. Capped at the server's default
+  // (2000 rows): this is the one place a vault dataset is allowed to flow
+  // into a browser textarea at all, and only up to that cap — see
+  // vault/CLAUDE.md and core.vault.preview_dataset_as_csv for why.
+  function showVaultLoadError(msg) {
+    const box = document.getElementById('vault-load-err');
+    if (!msg) { box.classList.remove('show'); box.textContent = ''; return; }
+    box.textContent = msg;
+    box.classList.add('show');
+  }
+
+  // Since roadmap L4 the list starts with Vault Data tables (📦 per workspace, value "lake:<ws>.<table>") —
+  // same cap and same "refuse, never cut" rule as datasets (/tools/vault/data/tables/<ws>/<t>/csv).
+  async function refreshVaultDatasetSelects() {
+    let secrets = [], workspaces = [];
+    try {
+      const cat = await (await fetch('/tools/vault/data/catalog')).json();
+      workspaces = (cat.workspaces || []).filter((w) => w.tables.length);
+    } catch (e) { /* Vault Data unreachable — datasets only */ }
+    try {
+      const res = await fetch('/tools/vault/secrets');
+      const data = await res.json();
+      secrets = (data.secrets || []).filter((s) => s.has_data);
+    } catch (e) { /* Vault unreachable — selects just stay empty, not fatal */ }
+    const options = '<option value="">— load from Vault —</option>' +
+      workspaces.map((w) => `<optgroup label="📦 ${escHtml(w.name)}">` + w.tables.map((t) =>
+        `<option value="lake:${escHtml(w.name)}.${escHtml(t.name)}">${escHtml(t.name)} (${Number(t.row_count).toLocaleString()} rows)</option>`).join('') + '</optgroup>').join('') +
+      (secrets.length ? '<optgroup label="🔒 Datasets">' +
+        secrets.map((s) => `<option value="${escHtml(s.id)}">${escHtml(s.name)}</option>`).join('') + '</optgroup>' : '');
+    document.getElementById('left-vault-select').innerHTML = options;
+    document.getElementById('right-vault-select').innerHTML = options;
+  }
+
+  async function loadVaultDataset(side) {
+    const select = document.getElementById(`${side}-vault-select`);
+    const id = select.value;
+    if (!id) return;
+    showVaultLoadError(null);
+    try {
+      const url = id.startsWith('lake:')
+        ? `/tools/vault/data/tables/${id.slice(5).split('.').map(encodeURIComponent).join('/')}/csv`
+        : `/tools/vault/datasets/${encodeURIComponent(id)}/preview`;
+      const res = await fetch(url);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || 'Load from Vault failed.');
+      document.getElementById(`${side}-data`).value = data.csv;
+      document.getElementById(`${side}-format`).value = 'csv';
+    } catch (e) {
+      showVaultLoadError(e.message);
+    }
+  }
+  document.getElementById('left-vault-load').addEventListener('click', () => loadVaultDataset('left'));
+  document.getElementById('right-vault-load').addEventListener('click', () => loadVaultDataset('right'));
+  refreshVaultDatasetSelects();
+</script>
+</body>
+</html>

@@ -1,0 +1,1612 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Text Editor</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --bg: #f4f6fb; --surface: #ffffff; --border: #dde1ef;
+    --text: #1c2035; --muted: #6b7180; --accent: #4f5ef0;
+    --ok: #15803d; --err: #b91c1c; --warn: #b45309;
+  }
+  html, body { height: 100%; }
+  body { font-family: 'Segoe UI', system-ui, sans-serif; background: var(--bg); color: var(--text); display: flex;
+         flex-direction: column; overflow: hidden; font-size: 14px; }
+  button, select, input { font: inherit; color: inherit; }
+
+  /* tabs */
+  #tabbar { display: flex; align-items: stretch; background: var(--surface); border-bottom: 1px solid var(--border);
+            overflow-x: auto; flex: none; scrollbar-width: thin; }
+  .brand { padding: 0 14px; display: flex; align-items: center; font-weight: 700; letter-spacing: -0.3px; white-space: nowrap; }
+  .brand span { color: var(--accent); }
+  .tab { display: flex; align-items: center; gap: 6px; padding: 0 8px 0 12px; height: 36px; font-size: 0.82rem; cursor: pointer;
+         border-left: 1px solid var(--border); color: var(--muted); white-space: nowrap; max-width: 220px; user-select: none; }
+  .tab .tt { overflow: hidden; text-overflow: ellipsis; }
+  .tab.active { color: var(--text); background: var(--bg); box-shadow: inset 0 -2px 0 var(--accent); font-weight: 600; }
+  .tab .dirty { color: var(--accent); }
+  .tab .x { width: 18px; height: 18px; border-radius: 4px; text-align: center; line-height: 18px; }
+  .tab .x:hover { background: var(--border); }
+  #newTab { padding: 0 12px; border: 0; background: none; cursor: pointer; color: var(--muted); font-size: 1.1rem; border-left: 1px solid var(--border); }
+
+  /* toolbar */
+  .toolbar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px 10px; background: var(--surface);
+             border-bottom: 1px solid var(--border); flex: none; }
+  .toolbar .sep { width: 1px; height: 22px; background: var(--border); margin: 0 4px; }
+  .btn { border: 1px solid var(--border); background: var(--surface); border-radius: 6px; padding: 4px 10px; font-size: 0.8rem;
+         cursor: pointer; white-space: nowrap; }
+  .btn:hover { background: var(--bg); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  select.btn { padding: 3px 6px; }
+  .menu { position: relative; }
+  .menu > summary { list-style: none; }
+  .menu > summary::-webkit-details-marker { display: none; }
+  .menu-list { position: absolute; top: calc(100% + 4px); left: 0; z-index: 30; background: var(--surface);
+               border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 10px 30px rgba(0,0,0,0.12);
+               padding: 4px; min-width: 250px; max-height: 70vh; overflow-y: auto; }
+  .menu-list button { display: flex; justify-content: space-between; gap: 14px; width: 100%; text-align: left; border: 0;
+                      background: none; padding: 6px 10px; border-radius: 5px; font-size: 0.82rem; cursor: pointer; }
+  .menu-list button:hover { background: var(--bg); }
+  .menu-list button small { color: var(--muted); }
+  .menu-list .grp { font-size: 0.66rem; font-weight: 700; text-transform: uppercase; color: var(--muted); padding: 8px 10px 2px; letter-spacing: 0.4px; }
+  .hint { color: var(--muted); font-size: 0.76rem; }
+
+  /* regex bar / compare bar */
+  .subbar { display: none; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px 10px; background: #f8f9fd;
+            border-bottom: 1px solid var(--border); flex: none; font-size: 0.8rem; }
+  .subbar.show { display: flex; }
+  .subbar input[type=text] { border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; min-width: 280px;
+                             font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.82rem; background: var(--surface); }
+  .subbar input.bad { border-color: var(--err); background: #fdecea; }
+  .subbar label { display: inline-flex; align-items: center; gap: 4px; }
+
+  /* editor area */
+  #main { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
+  #editor, #merge { flex: 1; min-height: 0; overflow: hidden; }
+  #merge { display: none; }
+  #main.comparing #editor { display: none; }
+  #main.comparing #merge { display: block; }
+  #editor .cm-editor, #merge .cm-mergeView { height: 100%; }
+  #merge .cm-mergeView { overflow: auto; }
+  .cm-editor { background: var(--surface); }
+  .cm-editor.cm-focused { outline: none; }
+  #drop { position: absolute; inset: 10px; border: 3px dashed var(--accent); border-radius: 12px; background: rgba(79,94,240,0.06);
+          display: none; align-items: center; justify-content: center; font-size: 1.1rem; color: var(--accent); z-index: 40; pointer-events: none; }
+  #drop.show { display: flex; }
+
+  /* visualize (live HTML preview next to the editor) */
+  #preview { display: none; flex: 1 1 50%; min-width: 0; flex-direction: column; border-left: 2px solid var(--border); background: #e9ecf6; }
+  #main.previewing { flex-direction: row; }
+  #main.previewing #editor { flex: 1 1 50%; min-width: 0; }
+  #main.previewing #preview { display: flex; }
+  #pvBar { display: flex; align-items: center; gap: 6px; padding: 5px 8px; background: #f8f9fd; border-bottom: 1px solid var(--border); font-size: 0.8rem; flex: none; }
+  #pvScroll { flex: 1; min-height: 0; overflow: auto; display: flex; justify-content: center; }
+  #pvFrame { border: 0; background: #fff; height: 100%; width: 100%; flex: none; }
+  #pvScroll.sized #pvFrame { box-shadow: 0 2px 14px rgba(0,0,0,0.18); margin: 10px 0; height: calc(100% - 20px); }
+
+  /* mask dialog */
+  #maskDlg { position: fixed; inset: 0; z-index: 50; background: rgba(20,24,45,0.45); display: none; align-items: center; justify-content: center; }
+  #maskDlg.show { display: flex; }
+  #maskBox { background: var(--surface); border-radius: 12px; box-shadow: 0 20px 60px rgba(0,0,0,0.3); width: min(820px, 94vw); height: min(640px, 88vh);
+             display: flex; flex-direction: column; overflow: hidden; }
+  #maskBox header { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--border); }
+  #maskBox header b { font-size: 0.95rem; }
+  #maskBox header .x { margin-left: auto; cursor: pointer; width: 26px; height: 26px; line-height: 26px; text-align: center; border-radius: 6px; }
+  #maskBox header .x:hover { background: var(--border); }
+  #maskEditor { flex: 1; min-height: 0; overflow: hidden; }
+  #maskEditor .cm-editor { height: 100%; }
+  #maskBox footer { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 8px 14px; border-top: 1px solid var(--border); background: #f8f9fd; }
+  #maskInfo { font-size: 0.78rem; color: var(--muted); margin-right: auto; }
+  #maskInfo.bad { color: var(--err); font-weight: 600; }
+
+  /* convert dialog (two panes: the text as it is → the converted result) */
+  #convDlg { position: fixed; inset: 0; z-index: 50; background: rgba(20,24,45,0.45); display: none; align-items: center; justify-content: center; }
+  #convDlg.show { display: flex; }
+  #convBox { background: var(--surface); border-radius: 12px; box-shadow: 0 20px 60px rgba(0,0,0,0.3); width: 96vw; height: 90vh;
+             display: flex; flex-direction: column; overflow: hidden; }
+  #convBox header { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--border); }
+  #convBox header b { font-size: 0.95rem; }
+  #convBox header .x { margin-left: auto; cursor: pointer; width: 26px; height: 26px; line-height: 26px; text-align: center; border-radius: 6px; }
+  #convBox header .x:hover { background: var(--border); }
+  #convPanes { flex: 1; min-height: 0; display: flex; }
+  .cpane { flex: 1 1 50%; min-width: 0; display: flex; flex-direction: column; }
+  .cpane + .cpane { border-left: 2px solid var(--border); }
+  .cbar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px 10px; background: #f8f9fd; border-bottom: 1px solid var(--border);
+          font-size: 0.8rem; flex: none; min-height: 40px; }
+  .copts { display: contents; }
+  .copts label { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
+  .copts input[type=text] { border: 1px solid var(--border); border-radius: 6px; padding: 3px 6px; width: 90px; background: var(--surface); }
+  .ced { flex: 1; min-height: 0; overflow: hidden; }
+  .ced .cm-editor { height: 100%; }
+  #convLeft .cm-editor { background: #fbfbfe; }
+  #convPreview { display: none; background: #e4e7f1; }
+  #convPreview iframe { border: 0; width: 100%; height: 100%; background: #fff; display: block; }
+  #convPreview.pdf iframe { background: #e4e7f1; }
+  .cpane.previewing #convRight { display: none; }
+  .cpane.previewing #convPreview { display: block; }
+  #convViewBtn { margin-left: auto; display: none; }
+  .btn:disabled { opacity: 0.45; cursor: default; }
+  #convErr { display: none; padding: 8px 12px; background: #fdecea; color: var(--err); font-size: 0.82rem; border-bottom: 1px solid #f6d5d5; cursor: pointer; }
+  #convErr.show { display: block; }
+  #convErr.soft { background: #fff7e6; color: var(--warn); border-color: #f3e2bf; cursor: default; }
+  #convBox footer { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 8px 14px; border-top: 1px solid var(--border); background: #f8f9fd; }
+  #convInfo { font-size: 0.78rem; color: var(--muted); margin-right: auto; }
+  #convNameBox { display: inline-flex; align-items: center; gap: 4px; font-size: 0.8rem; color: var(--muted); }
+  #convName { width: 220px; padding: 4px 7px; border: 1px solid var(--border); border-radius: 6px; font: inherit; color: var(--text, #1c2035); }
+  #convExt { font-family: ui-monospace, Consolas, monospace; }
+  body.converting #toast { bottom: auto; top: 64px; }
+
+  /* problems + status */
+  #problems { flex: none; max-height: 160px; overflow-y: auto; border-top: 1px solid var(--border); background: #fffafa; display: none;
+              font-size: 0.8rem; }
+  #problems.show { display: block; }
+  #problems .p { display: flex; gap: 10px; padding: 3px 12px; cursor: pointer; border-bottom: 1px solid #f6e3e3; }
+  #problems .p:hover { background: #fdecea; }
+  #problems .ln { color: var(--err); font-family: ui-monospace, Menlo, Consolas, monospace; min-width: 90px; }
+  #problems .head { position: sticky; top: 0; background: #fdecea; color: var(--err); font-weight: 600; padding: 4px 12px;
+                    display: flex; justify-content: space-between; }
+  .status { flex: none; display: flex; gap: 16px; align-items: center; padding: 3px 12px; background: var(--surface);
+            border-top: 1px solid var(--border); font-size: 0.74rem; color: var(--muted); white-space: nowrap; overflow-x: auto; }
+  .status b { color: var(--text); font-weight: 600; }
+  .status .valid { color: var(--ok); font-weight: 600; }
+  .status .invalid { color: var(--err); font-weight: 600; cursor: pointer; }
+  #toast { position: fixed; bottom: 34px; left: 50%; transform: translateX(-50%); background: #1c2035; color: #fff;
+           padding: 7px 14px; border-radius: 8px; font-size: 0.8rem; opacity: 0; transition: opacity 0.2s; pointer-events: none; z-index: 60; }
+  #toast.show { opacity: 0.95; }
+  body.masking #toast { bottom: auto; top: 64px; }
+  #fatal { display: none; padding: 10px 14px; background: #fdecea; color: var(--err); font-size: 0.85rem; }
+</style>
+</head>
+<body>
+<div id="tabbar">
+  <div class="brand">Text<span>&nbsp;Editor</span></div>
+  <div id="tabs" style="display:flex"></div>
+  <button id="newTab" title="New tab (Alt+N)">＋</button>
+</div>
+
+<div class="toolbar">
+  <button class="btn" id="btnOpen" title="Open files from your computer (Ctrl+O) — or drop them on the editor. A Word .docx opens as Markdown">📂 Open</button>
+  <button class="btn" id="btnSave" title="Download this tab (Ctrl+S)">💾 Save</button>
+  <input type="file" id="fileInput" multiple style="display:none" />
+  <span class="sep"></span>
+  <select class="btn" id="mode" title="Language — Auto picks JSON / XML / HTML / CSV from the text">
+    <option value="auto">Auto</option><option value="plain">Plain text</option><option value="json">JSON / JSON Lines</option>
+    <option value="xml">XML</option><option value="html">HTML</option><option value="csv">CSV / TSV</option>
+    <option value="python">Python</option><option value="sql">SQL</option>
+  </select>
+  <button class="btn" id="btnValidate" title="Check the whole text and list every problem with its line (Ctrl+Shift+V)">✔ Validate</button>
+  <button class="btn" id="btnFormat" title="Pretty-print JSON / XML / HTML / Python / SQL (Ctrl+Shift+F)">✨ Format</button>
+  <button class="btn" id="btnMinify" title="Remove the formatting whitespace">⇢ Minify</button>
+  <select class="btn" id="indent" title="Indent for Format"><option value="2">2 spaces</option><option value="4">4 spaces</option><option value="tab">tabs</option></select>
+  <span class="sep"></span>
+  <details class="menu" id="linesMenu"><summary class="btn">☰ Lines ▾</summary>
+    <div class="menu-list">
+      <div class="grp">Sort — the selected lines, or all</div>
+      <button data-op="sortAZ">Sort A → Z <small>natural: 2 before 10</small></button>
+      <button data-op="sortZA">Sort Z → A</button>
+      <button data-op="sortAZi">Sort A → Z, ignore case</button>
+      <button data-op="sortNum">Sort by number</button>
+      <button data-op="sortLen">Sort by length</button>
+      <button data-op="reverse">Reverse order</button>
+      <div class="grp">Clean</div>
+      <button data-op="dedupe">Remove duplicate lines <small>keeps the first</small></button>
+      <button data-op="dedupeI">Remove duplicates, ignore case</button>
+      <button data-op="dupesOnly">Keep only duplicated lines</button>
+      <button data-op="trim">Trim spaces (both ends)</button>
+      <button data-op="trimEnd">Remove trailing spaces</button>
+      <button data-op="noEmpty">Remove empty lines</button>
+      <button data-op="noBlank">Remove blank lines <small>also spaces-only</small></button>
+      <div class="grp">Change</div>
+      <button data-op="upper">UPPER CASE</button>
+      <button data-op="lower">lower case</button>
+      <button data-op="title">Title Case</button>
+      <button data-op="sqlIn">Quote for SQL IN ( … ) <small>'a',</small></button>
+      <button data-op="wrap">Add text before / after each line…</button>
+      <button data-op="number">Number the lines</button>
+      <button data-op="join">Join lines with…</button>
+      <button data-op="split">Split into lines at…</button>
+      <button data-op="tabsToCols">Tabs ↔ commas (TSV ⇄ CSV)</button>
+    </div>
+  </details>
+  <button class="btn" id="btnRegex" title="Keep / remove lines matching a regex, extract matches, count (Ctrl+Shift+R)">.* Regex tools</button>
+  <button class="btn" id="btnFind" title="Find / replace with regex: Ctrl+F (Ctrl+H)">🔍 Find / Replace</button>
+  <button class="btn" id="btnMask" title="Find sensitive data (emails, phones, cards, keys, passwords…), review the value → mask JSON, then mask the text (Ctrl+Shift+M)">🛡 Mask</button>
+  <button class="btn" id="btnVisualize" title="Show how this HTML / CSS renders, live, next to the editor (Ctrl+Shift+P)">👁 Visualize</button>
+  <button class="btn" id="btnConvert" title="Convert this text (or the selection) to another format — CSV, TSV, JSON, JSON Lines, XML, YAML, or Markdown, HTML, plain text, PDF — see the result side by side, then download it (Ctrl+Shift+E)">🔄 Convert</button>
+  <span class="sep"></span>
+  <button class="btn" id="btnCompare" title="Split view: compare this tab with another (differences highlighted)">⇆ Compare</button>
+  <button class="btn" id="btnWrap" title="Wrap long lines (Alt+Z)">↵ Wrap</button>
+  <button class="btn" id="btnFold" title="Fold all / unfold all">⊟ Fold</button>
+  <select class="btn" id="fontSize" title="Font size"><option>12</option><option selected>13</option><option>14</option><option>16</option><option>18</option></select>
+  <span class="hint" style="margin-left:auto" title="Ctrl+F find · Ctrl+H replace · Ctrl+D next match · Ctrl+Alt+↑/↓ (or Shift+Alt+↑/↓) cursor on the line above/below · Alt+drag box selection · Ctrl+click extra cursor · Ctrl+/ comment · Alt+↑/↓ move line">⌨ shortcuts</span>
+</div>
+
+<div class="subbar" id="regexBar">
+  <b>Regex</b>
+  <input type="text" id="rx" placeholder="e.g. ^\d{4}-\d{2}  or  \berror\b  or  (\w+)@(\w+)" spellcheck="false" />
+  <label><input type="checkbox" id="rxI" /> ignore case</label>
+  <button class="btn" data-rx="keep">Keep matching lines</button>
+  <button class="btn" data-rx="drop">Remove matching lines</button>
+  <button class="btn" data-rx="extract" title="Every match (or its groups, tab-separated) into a new tab">Extract matches → new tab</button>
+  <button class="btn" data-rx="count">Count</button>
+  <span class="hint" id="rxInfo"></span>
+</div>
+
+<div class="subbar" id="compareBar">
+  <b>Compare</b> <span class="hint">left:</span> <b id="cmpLeft"></b> <span class="hint">right:</span>
+  <select class="btn" id="cmpRight"></select>
+  <button class="btn" id="cmpPrev" title="Previous difference">▲</button>
+  <button class="btn" id="cmpNext" title="Next difference">▼</button>
+  <button class="btn" id="cmpSwap">⇄ Swap</button>
+  <label class="hint"><input type="checkbox" id="cmpCollapse" checked /> hide unchanged</label>
+  <label class="hint" title="Lines that differ only in spaces / tabs (indent, trailing spaces, double spaces) count as equal"><input type="checkbox" id="cmpWs" /> ignore spaces</label>
+  <label class="hint" title="Lines that differ only in upper / lower case count as equal"><input type="checkbox" id="cmpCase" /> ignore case</label>
+  <button class="btn" id="cmpData" title="JSON / JSON Lines / YAML / XML / CSV: compare the DATA, not the text — both sides are turned into formatted JSON with sorted keys, in two new tabs (formatting, key order, minified vs pretty and number spelling stop mattering)">🔣 As data</button>
+  <span class="hint" id="cmpInfo"></span>
+  <button class="btn" id="cmpClose" style="margin-left:auto">✕ Close compare</button>
+</div>
+
+<div id="fatal"></div>
+<div id="main">
+  <div id="editor"></div>
+  <div id="merge"></div>
+  <div id="preview">
+    <div id="pvBar">
+      <b>Preview</b>
+      <select class="btn" id="pvSize" title="Page width">
+        <option value="fit">Fit</option><option value="375">Phone 375</option><option value="768">Tablet 768</option><option value="1280">Laptop 1280</option>
+      </select>
+      <label title="Let the page run its own JavaScript (isolated from this editor, but it can still call the network). Off by default."><input type="checkbox" id="pvScripts" /> run scripts</label>
+      <button class="btn" id="pvReload" title="Reload the preview">⟳</button>
+      <span class="hint" id="pvInfo"></span>
+      <button class="btn" id="pvClose" style="margin-left:auto" title="Close preview">✕</button>
+    </div>
+    <div id="pvScroll"><iframe id="pvFrame" sandbox="" title="HTML preview"></iframe></div>
+  </div>
+  <div id="drop">Drop files to open them in new tabs</div>
+</div>
+<div id="maskDlg">
+  <div id="maskBox" role="dialog" aria-label="Mask sensitive data">
+    <header><b>🛡 Mask sensitive data</b><span class="hint" id="maskScope"></span><span class="x" id="maskX" title="Close (Esc)">×</span></header>
+    <div id="maskEditor"></div>
+    <footer>
+      <span id="maskInfo"></span>
+      <input type="file" id="maskFile" accept=".json,application/json" style="display:none" />
+      <button class="btn" id="maskScan" title="Scan the text again and add anything new (your edits are kept)">↻ Scan</button>
+      <button class="btn" id="maskAI" title="Find people's names written inside ordinary sentences with a name-recognition model that runs in this browser (first use loads ~105 MB from this server; nothing is sent anywhere)">🧠 Find names (AI)</button>
+      <button class="btn" id="maskLoad" title="Load a mask JSON you downloaded earlier">📂 Load JSON</button>
+      <button class="btn" id="maskDown" title="Download this mask JSON (original → masked)">⬇ Download JSON</button>
+      <button class="btn" id="maskUndo" title="Put the original values back, using this JSON (masked → original)">↩ Restore text</button>
+      <button class="btn primary" id="maskApply" title="Replace every original value in the text with its masked value (Ctrl+Z undoes)">Mask text</button>
+    </footer>
+  </div>
+</div>
+<div id="convDlg">
+  <div id="convBox" role="dialog" aria-label="Convert to another format">
+    <header><b>🔄 Convert</b><span class="hint" id="convScope"></span><span class="x" id="convX" title="Close (Esc)">×</span></header>
+    <div id="convPanes">
+      <section class="cpane">
+        <div class="cbar"><b>From</b><select class="btn" id="convFrom" title="What the text is now (guessed — change it if the guess is wrong)"></select><span class="copts" id="convFromOpts"></span></div>
+        <div class="ced" id="convLeft"></div>
+      </section>
+      <section class="cpane">
+        <div class="cbar"><b>To</b><select class="btn" id="convTo" title="What to turn it into"></select><span class="copts" id="convToOpts"></span>
+          <button class="btn" id="convViewBtn" title="Switch between the rendered page and its HTML source (you can edit the source)">&lt;/&gt; Source</button></div>
+        <div id="convErr" title="Click to show the place in the text on the left"></div>
+        <div class="ced" id="convRight"></div>
+        <!-- allow-same-origin WITHOUT allow-scripts: nothing in the page can run, and this page can call print() on it (Save as PDF). Never add allow-scripts here. -->
+        <div class="ced" id="convPreview"><iframe id="convFrame" sandbox="allow-same-origin allow-modals" title="Converted document"></iframe></div>
+      </section>
+    </div>
+    <footer>
+      <span id="convInfo"></span>
+      <button class="btn primary" id="convRun" style="display:none" title="Big texts are converted only when you press this">▶ Convert</button>
+      <button class="btn" id="convCopy" title="Copy the result">📋 Copy</button>
+      <button class="btn" id="convTab" title="Put the result in a new editor tab">➕ Open in new tab</button>
+      <label id="convNameBox" title="The name of the downloaded file (for PDF: the name the print window suggests). The extension is added unless you type it">file name
+        <input type="text" id="convName" spellcheck="false" /><span id="convExt"></span></label>
+      <button class="btn primary" id="convDown" title="Download the result (your edits on the right included)">⬇ Download</button>
+    </footer>
+  </div>
+</div>
+<div id="problems"></div>
+<div class="status" id="status"></div>
+<div id="toast"></div>
+
+<script type="module">
+// One local bundle (CodeMirror 6 + JSON/XML/HTML/Python/SQL + lint + merge + js-beautify + sql-formatter + ruff loader) — see CLAUDE.md. Bump ?v= on rebuild.
+import {
+  EditorView, basicSetup, EditorState, EditorSelection, Compartment, keymap,
+  addCursorAbove, addCursorBelow, indentWithTab, search, openSearchPanel, foldAll, unfoldAll, indentUnit,
+  json, xml, html, lintGutter, setDiagnostics, MergeView, goToNextChunk, goToPreviousChunk, getChunks, presentableDiff, Change, html_beautify,
+  python, sql, PostgreSQL, sqlFormat, pyLoad, pyFormat,
+} from "./vendor/editor-bundle.js?v=3";
+import { lineDiff } from "./linediff.js?v=1";
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const fmtBytes = (n) => n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(1) + " KB" : (n / 1048576).toFixed(1) + " MB";
+let toastTimer;
+function toast(msg, ms) { $("toast").textContent = msg; $("toast").classList.add("show"); clearTimeout(toastTimer); toastTimer = setTimeout(() => $("toast").classList.remove("show"), ms || 2600); }
+const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+                set(k, v) { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } } };
+
+// ---------------------------------------------------------------- languages + detection
+const langComp = new Compartment(), wrapComp = new Compartment(), sizeComp = new Compartment(), indentComp = new Compartment();
+function langExt(mode) {
+  return mode === "json" ? json() : mode === "xml" ? xml() : mode === "html" ? html() : mode === "python" ? python()
+    : mode === "sql" ? sql({ dialect: PostgreSQL }) : [];
+}
+function detect(text) {
+  const head = text.slice(0, 4000).trimStart();
+  if (!head) return "plain";
+  if (head[0] === "{" || head[0] === "[") return "json";
+  if (/^<\?xml/i.test(head)) return "xml";
+  if (/^<!doctype html|<html[\s>]|<(div|body|head|span|p|table|script)[\s>]/i.test(head)) return "html";
+  if (head[0] === "<") return "xml";
+  if (/^(?:\s*(?:--[^\n]*|#[^\n]*|\/\*[\s\S]*?\*\/)\n)*\s*(?:select\b[\s\S]*\bfrom\b|select\s+[\w*'"(]|insert\s+into\s|update\s+[\w."]+\s+set\s|delete\s+from\s|with\s+[\w"]+\s+as\s*\(|create\s+(?:or\s+replace\s+)?(?:temp(?:orary)?\s+)?(?:table|view|function|procedure|index|schema)\b|alter\s+table\s|drop\s+(?:table|view|index|schema)\b)/i.test(head)) return "sql";
+  if (/^#!.*python|^(?:import [\w., ]+$|from [\w.]+ import .+|(?:async )?def \w+\(.*\)\s*(?:->.*)?:|class \w+(?:\(.*\))?:)/m.test(head)) return "python";
+  const lines = head.split(/\r?\n/).slice(0, 6).filter(Boolean);
+  if (lines.length >= 2) for (const d of [",", "\t", ";", "|"]) {
+    const n = splitCsv(lines[0], d).length;
+    if (n > 1 && lines.every((l) => splitCsv(l, d).length === n)) return "csv";
+  }
+  return "plain";
+}
+const modeName = { plain: "Plain text", json: "JSON", xml: "XML", html: "HTML", csv: "CSV", python: "Python", sql: "SQL" };
+
+// ---------------------------------------------------------------- tabs
+let tabs = [], active = 0, view = null, merge = null;
+const theme = EditorView.theme({
+  "&": { height: "100%" }, ".cm-scroller": { fontFamily: "'Cascadia Code','Fira Code',ui-monospace,Menlo,Consolas,monospace" },
+  ".cm-gutters": { background: "#f8f9fd", borderRight: "1px solid #dde1ef" }, ".cm-activeLineGutter": { background: "#e8ebfb" },
+  ".cm-panels-top": { borderBottom: "1px solid #dde1ef" },
+});
+function fontTheme(px) { return EditorView.theme({ "&": { fontSize: px + "px" } }); }
+const extraKeys = keymap.of([
+  { key: "Shift-Alt-ArrowUp", run: addCursorAbove, preventDefault: true },     // Ctrl+Alt+↑/↓ are built in too; some
+  { key: "Shift-Alt-ArrowDown", run: addCursorBelow, preventDefault: true },   // desktops take those for workspaces
+  { key: "Mod-h", run: openSearchPanel, preventDefault: true },
+  { key: "Mod-s", run: () => { saveTab(); return true; }, preventDefault: true },
+  { key: "Mod-o", run: () => { $("fileInput").click(); return true; }, preventDefault: true },
+  { key: "Mod-Shift-f", run: () => { doFormat(); return true; }, preventDefault: true },
+  { key: "Mod-Shift-v", run: () => { validateNow(true); return true; }, preventDefault: true },
+  { key: "Mod-Shift-r", run: () => { toggleRegex(); return true; }, preventDefault: true },
+  { key: "Mod-Shift-m", run: () => { openMask(); return true; }, preventDefault: true },
+  { key: "Mod-Shift-p", run: () => { togglePreview(); return true; }, preventDefault: true },
+  { key: "Mod-Shift-e", run: () => { openConvert(); return true; }, preventDefault: true },   // not Mod-Shift-k: that is CodeMirror's "delete line"
+  { key: "Alt-z", run: () => { toggleWrap(); return true; }, preventDefault: true },
+  { key: "Alt-n", run: () => { addTab("untitled", ""); return true; }, preventDefault: true },
+  indentWithTab,
+]);
+let wrapOn = store.get("te_wrap") === "1", fontPx = +(store.get("te_font") || 13);
+function baseExtensions(mode) {
+  return [
+    extraKeys, basicSetup, search({ top: true }), lintGutter(), theme, EditorState.allowMultipleSelections.of(true),
+    langComp.of(langExt(mode)), wrapComp.of(wrapOn ? EditorView.lineWrapping : []), sizeComp.of(fontTheme(fontPx)),
+    indentComp.of(indentUnit.of(indentStr())),
+    EditorView.updateListener.of(onUpdate),
+  ];
+}
+function indentStr() { const v = $("indent").value; return v === "tab" ? "\t" : " ".repeat(+v); }
+function makeState(text, mode) { return EditorState.create({ doc: text, extensions: baseExtensions(mode) }); }
+function resolvedMode(t) { return t.mode === "auto" ? (t.detected || "plain") : t.mode; }
+
+function addTab(name, text, mode, background) {
+  const t = { id: Math.random().toString(36).slice(2), name, mode: mode || "auto", detected: detect(text), dirty: false, diags: [] };
+  t.state = makeState(text, resolvedMode(t));
+  tabs.push(t);
+  if (background) renderTabs(); else switchTab(tabs.length - 1);
+  return t;
+}
+function switchTab(i) {
+  if (merge) closeCompare();
+  if (view && tabs[active]) tabs[active].state = view.state;
+  active = Math.max(0, Math.min(i, tabs.length - 1));
+  const t = tabs[active];
+  view.setState(t.state);
+  $("mode").value = t.mode;
+  renderTabs(); renderProblems(); updateStatus(); view.focus();
+  scheduleValidate(); previewSoon();
+}
+function closeTab(i) {
+  const t = tabs[i];
+  if (t.dirty && t.state.doc.length && !confirm(`Close “${t.name}”? Its text is not saved to a file.`)) return;
+  if (view && tabs[active]) tabs[active].state = view.state;
+  tabs.splice(i, 1);
+  if (!tabs.length) { addTab("untitled", ""); return; }
+  active = Math.min(active > i ? active - 1 : active, tabs.length - 1);
+  view.setState(tabs[active].state); renderTabs(); updateStatus(); renderProblems(); persistSoon(); previewSoon();
+}
+function renderTabs() {
+  $("tabs").innerHTML = tabs.map((t, i) => `<div class="tab${i === active ? " active" : ""}" data-i="${i}" title="${esc(t.name)} — double-click to rename">
+    <span class="tt">${esc(t.name)}</span>${t.dirty ? '<span class="dirty">●</span>' : ""}<span class="x" data-close="${i}" title="Close">×</span></div>`).join("");
+}
+$("tabs").addEventListener("click", (e) => {
+  const x = e.target.closest("[data-close]"); if (x) { closeTab(+x.dataset.close); return; }
+  const t = e.target.closest("[data-i]"); if (t && +t.dataset.i !== active) switchTab(+t.dataset.i);
+});
+$("tabs").addEventListener("dblclick", (e) => {
+  const t = e.target.closest("[data-i]"); if (!t) return;
+  const tab = tabs[+t.dataset.i], n = prompt("Tab name:", tab.name); if (n) { tab.name = n.trim(); renderTabs(); persistSoon(); }
+});
+$("newTab").onclick = () => addTab("untitled", "");
+
+// ---------------------------------------------------------------- update loop: status, auto-detect, live validation
+let detectTimer, validateTimer;
+function onUpdate(u) {
+  if (u.view !== view) return;
+  if (u.docChanged) {
+    const t = tabs[active]; if (!t) return;
+    if (!t.dirty) { t.dirty = true; renderTabs(); }
+    if (t.mode === "auto") { clearTimeout(detectTimer); detectTimer = setTimeout(autoDetect, 400); }
+    scheduleValidate(); persistSoon(); previewSoon();
+  }
+  if (u.docChanged || u.selectionSet) updateStatusSoon();
+}
+function autoDetect() {
+  const t = tabs[active]; if (!t || t.mode !== "auto") return;
+  const d = detect(view.state.sliceDoc(0, 4000));
+  if (d !== t.detected) { t.detected = d; view.dispatch({ effects: langComp.reconfigure(langExt(d)) }); updateStatus(); scheduleValidate(); }
+}
+let statusRaf = 0;
+function updateStatusSoon() { if (!statusRaf) statusRaf = requestAnimationFrame(() => { statusRaf = 0; updateStatus(); }); }
+function updateStatus() {
+  const st = view.state, t = tabs[active], sel = st.selection.main, line = st.doc.lineAt(sel.head);
+  const selChars = st.selection.ranges.reduce((a, r) => a + (r.to - r.from), 0);
+  const v = t.validity;
+  $("status").innerHTML = `<span>Ln <b>${line.number.toLocaleString()}</b>, Col <b>${sel.head - line.from + 1}</b></span>` +
+    (st.selection.ranges.length > 1 ? `<span><b>${st.selection.ranges.length}</b> cursors</span>` : "") +
+    (selChars ? `<span><b>${selChars.toLocaleString()}</b> selected</span>` : "") +
+    `<span><b>${st.doc.lines.toLocaleString()}</b> lines</span><span>${fmtBytes(st.doc.length)}</span>` +
+    `<span>${modeName[resolvedMode(t)]}${t.mode === "auto" ? " (auto)" : ""}</span>` +
+    (v ? (v.ok ? `<span class="valid">✓ ${esc(v.text)}</span>` : `<span class="invalid" id="stInvalid">✗ ${esc(v.text)}</span>`) : "") +
+    `<span style="margin-left:auto">${wrapOn ? "wrap" : "no wrap"} · ${fontPx}px</span>`;
+  const bad = $("stInvalid"); if (bad) bad.onclick = () => jumpTo(t.diags[0]);
+}
+
+// ---------------------------------------------------------------- validation (with line numbers)
+const LIVE_LIMIT = 8 * 1048576;  // above 8 MB validation runs only on the button
+function scheduleValidate() {
+  clearTimeout(validateTimer);
+  const t = tabs[active]; if (!t) return;
+  if (!["json", "xml", "csv"].includes(resolvedMode(t)) || view.state.doc.length > LIVE_LIMIT) {
+    if (t.validity || t.diags.length) { t.validity = null; t.diags = []; view.dispatch(setDiagnostics(view.state, [])); renderProblems(); updateStatus(); }
+    return;
+  }
+  validateTimer = setTimeout(() => validateNow(false), 500);
+}
+function validateNow(explicit) {
+  const t = tabs[active], mode = resolvedMode(t), text = view.state.doc.toString();
+  let res;
+  if (!text.trim()) res = { ok: true, text: "empty", diags: [] };
+  else if (mode === "json") res = validateJson(text);
+  else if (mode === "xml") res = validateXml(text);
+  else if (mode === "csv") res = validateCsv(text);
+  else { if (explicit) toast(mode === "html" ? "HTML is forgiving — there is no strict check. ✨ Format tidies it." : "Pick JSON, XML or CSV to validate."); return; }
+  t.validity = { ok: res.ok, text: res.text }; t.diags = res.diags;
+  view.dispatch(setDiagnostics(view.state, res.diags.slice(0, 2000)));
+  renderProblems(); updateStatus();
+  if (explicit) toast(res.ok ? "✓ " + res.text : "✗ " + res.text);
+}
+function posToLineCol(text, pos) {
+  let line = 1, last = -1;
+  for (let i = text.indexOf("\n"); i !== -1 && i < pos; i = text.indexOf("\n", i + 1)) { line++; last = i; }
+  return { line, col: pos - last };
+}
+// A small JSON checker of our own: exact position + a plain message on every browser (JSON.parse's wording/position
+// differs per engine), and it never turns numbers into floats.
+function jsonError(s, start, end) {
+  let i = start;
+  const fail = (msg) => { throw { pos: i, msg }; };
+  const ws = () => { while (i < end) { const c = s.charCodeAt(i); if (c === 32 || c === 10 || c === 13 || c === 9) i++; else break; } };
+  const str = () => {
+    i++;
+    while (i < end) {
+      const c = s.charCodeAt(i);
+      if (c === 34) { i++; return; }
+      if (c === 92) {
+        const n = s[i + 1];
+        if ('"\\/bfnrt'.includes(n)) i += 2;
+        else if (n === "u" && /^[0-9a-fA-F]{4}$/.test(s.substr(i + 2, 4))) i += 6;
+        else fail("Bad escape in a string (\\" + (n || "") + ")");
+        continue;
+      }
+      if (c < 32) fail(c === 10 ? "Line break inside a string — a closing \" is missing?" : "Control character inside a string");
+      i++;
+    }
+    fail("The string is never closed — a \" is missing");
+  };
+  const NUM = /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
+  const value = (depth) => {
+    if (depth > 1000) fail("Nested too deep");
+    ws();
+    if (i >= end) fail("Unexpected end — a value is missing");
+    const c = s[i];
+    if (c === "{") {
+      i++; ws(); if (s[i] === "}") { i++; return; }
+      for (;;) {
+        ws();
+        if (s[i] !== '"') fail(s[i] === "'" ? "Property names need double quotes" : s[i] === "}" ? "Trailing comma before }" : 'Expected a "quoted" property name');
+        str(); ws();
+        if (s[i] !== ":") fail("Expected : after the property name");
+        i++; value(depth + 1); ws();
+        if (s[i] === ",") { i++; continue; }
+        if (s[i] === "}") { i++; return; }
+        fail(i >= end ? "Unexpected end — a } is missing" : "Expected , or } after a value — a comma is missing?");
+      }
+    }
+    if (c === "[") {
+      i++; ws(); if (s[i] === "]") { i++; return; }
+      for (;;) {
+        ws(); if (s[i] === "]") fail("Trailing comma before ]");
+        value(depth + 1); ws();
+        if (s[i] === ",") { i++; continue; }
+        if (s[i] === "]") { i++; return; }
+        fail(i >= end ? "Unexpected end — a ] is missing" : "Expected , or ] after an item — a comma is missing?");
+      }
+    }
+    if (c === '"') return str();
+    if (c === "-" || (c >= "0" && c <= "9")) {
+      NUM.lastIndex = i; const m = NUM.exec(s);
+      if (!m || !m[0] || m[0] === "-") fail("Bad number");
+      i += m[0].length; return;
+    }
+    for (const w of ["true", "false", "null"]) if (s.startsWith(w, i)) { i += w.length; return; }
+    if (c === "'") fail("Strings need double quotes, not '");
+    if (/[A-Za-z]/.test(c)) fail(`Unexpected word — text values need "double quotes"`);
+    fail(`Unexpected character ${JSON.stringify(c)}`);
+  };
+  try { value(0); ws(); if (i < end) fail("Unexpected text after the JSON value"); return null; }
+  catch (e) { if (e && e.msg) return e; throw e; }
+}
+function validateJson(text) {
+  const e = jsonError(text, 0, text.length);
+  if (!e) return { ok: true, text: "valid JSON", diags: [] };
+  // more than one value, one per line → JSON Lines: check every line on its own
+  if (e.msg.startsWith("Unexpected text after") && text.indexOf("\n") !== -1 && text.indexOf("\n") < e.pos + 1) {
+    const diags = []; let from = 0, n = 0, lines = 0;
+    while (from <= text.length) {
+      let to = text.indexOf("\n", from); if (to === -1) to = text.length;
+      n++;
+      if (text.slice(from, to).trim()) {
+        lines++;
+        const le = jsonError(text, from, to);
+        if (le) diags.push({ from: Math.min(le.pos, to), to: Math.min(le.pos + 1, to), severity: "error", message: `line ${n}: ${le.msg}`, line: n });
+      }
+      from = to + 1;
+    }
+    return diags.length ? { ok: false, text: `JSON Lines: ${diags.length.toLocaleString()} bad line(s) of ${lines.toLocaleString()}`, diags }
+      : { ok: true, text: `valid JSON Lines (${lines.toLocaleString()} records)`, diags: [] };
+  }
+  const lc = posToLineCol(text, e.pos);
+  return { ok: false, text: `JSON error at line ${lc.line}, col ${lc.col}`, diags: [{ from: e.pos, to: Math.min(e.pos + 1, text.length), severity: "error", message: e.msg, line: lc.line, col: lc.col }] };
+}
+function validateXml(text) {
+  const doc = new DOMParser().parseFromString(text, "application/xml");
+  const pe = doc.getElementsByTagName("parsererror")[0];
+  if (!pe) return { ok: true, text: "valid XML", diags: [] };
+  const raw = pe.textContent || "";
+  let m = raw.match(/line (\d+) at column (\d+):?\s*(.*)/i);                    // Chromium / WebKit
+  const ff = raw.match(/Line Number (\d+), Column (\d+)/i);                       // Firefox
+  let line = 1, col = 1, msg = raw.replace(/\s+/g, " ").trim();
+  if (m) { line = +m[1]; col = +m[2]; msg = m[3].split("\n")[0].trim() || msg; }
+  else if (ff) { line = +ff[1]; col = +ff[2]; msg = raw.split("\n")[0].replace(/^XML Parsing Error:\s*/i, ""); }
+  const st = view.state, ln = st.doc.line(Math.min(line, st.doc.lines));
+  const from = Math.min(ln.from + Math.max(col - 1, 0), ln.to);
+  return { ok: false, text: `XML error at line ${line}, col ${col}`, diags: [{ from, to: Math.min(from + 1, st.doc.length), severity: "error", message: msg, line, col }] };
+}
+function splitCsv(line, d) {  // quote-aware field split ("a, b" stays one field)
+  const out = []; let cur = "", q = false;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (q) { if (c === '"') { if (line[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += c; }
+    else if (c === '"') q = true; else if (c === d) { out.push(cur); cur = ""; } else cur += c;
+  }
+  out.push(cur); return out;
+}
+function validateCsv(text) {
+  const lines = text.split(/\r?\n/), first = lines[0];
+  const d = [",", "\t", ";", "|"].map((x) => [x, splitCsv(first, x).length]).sort((a, b) => b[1] - a[1])[0][0];
+  const want = splitCsv(first, d).length, diags = [];
+  let pos = 0, rows = 0;
+  for (let n = 0; n < lines.length; n++) {
+    const l = lines[n];
+    if (l.trim()) {
+      rows++;
+      const k = splitCsv(l, d).length;
+      if (k !== want) diags.push({ from: pos, to: pos + l.length, severity: "error", message: `line ${n + 1}: ${k} fields, the header has ${want}`, line: n + 1 });
+    }
+    pos += l.length + (text[pos + l.length] === "\r" ? 2 : 1);
+  }
+  const dn = { ",": "comma", "\t": "tab", ";": "semicolon", "|": "pipe" }[d];
+  return diags.length ? { ok: false, text: `CSV: ${diags.length.toLocaleString()} row(s) with the wrong number of fields (${dn}, ${want} columns)`, diags }
+    : { ok: true, text: `CSV ok — ${rows.toLocaleString()} rows × ${want} columns (${dn})`, diags: [] };
+}
+function renderProblems() {
+  const t = tabs[active], box = $("problems");
+  if (!t || !t.diags.length) { box.classList.remove("show"); box.innerHTML = ""; return; }
+  const shown = t.diags.slice(0, 500);
+  box.innerHTML = `<div class="head"><span>${t.diags.length.toLocaleString()} problem(s)${t.diags.length > 500 ? " — first 500 listed" : ""}</span><span class="hint">click to jump</span></div>` +
+    shown.map((d, k) => `<div class="p" data-k="${k}"><span class="ln">line ${d.line}${d.col ? ", col " + d.col : ""}</span><span>${esc(d.message.replace(/^line \d+: /, ""))}</span></div>`).join("");
+  box.classList.add("show");
+}
+$("problems").addEventListener("click", (e) => { const p = e.target.closest("[data-k]"); if (p) jumpTo(tabs[active].diags[+p.dataset.k]); });
+function jumpTo(d) {
+  if (!d) return;
+  view.dispatch({ selection: EditorSelection.cursor(d.from), effects: EditorView.scrollIntoView(d.from, { y: "center" }) });
+  view.focus();
+}
+$("btnValidate").onclick = () => validateNow(true);
+
+// ---------------------------------------------------------------- format / minify (no number parsing: big ids stay exact)
+function formatJson(s, ind) {
+  const out = []; let lvl = 0, inStr = false, escp = false;
+  const nl = () => "\n" + ind.repeat(lvl);
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (inStr) { out.push(c); if (escp) escp = false; else if (c === "\\") escp = true; else if (c === '"') inStr = false; continue; }
+    if (c === '"') { inStr = true; out.push(c); continue; }
+    if (c === " " || c === "\n" || c === "\r" || c === "\t") continue;
+    if (c === "{" || c === "[") {
+      let j = i + 1; while (j < s.length && /\s/.test(s[j])) j++;
+      if (s[j] === (c === "{" ? "}" : "]")) { out.push(c + s[j]); i = j; continue; }
+      lvl++; out.push(c + nl()); continue;
+    }
+    if (c === "}" || c === "]") { lvl = Math.max(0, lvl - 1); out.push(nl() + c); continue; }
+    if (c === ",") { out.push("," + nl()); continue; }
+    if (c === ":") { out.push(": "); continue; }
+    out.push(c);
+  }
+  return out.join("");
+}
+function minifyJson(s) {
+  const out = []; let inStr = false, escp = false;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (inStr) { out.push(c); if (escp) escp = false; else if (c === "\\") escp = true; else if (c === '"') inStr = false; continue; }
+    if (c === '"') inStr = true;
+    if (c === " " || c === "\n" || c === "\r" || c === "\t") continue;
+    out.push(c);
+  }
+  return out.join("");
+}
+function formatXml(s, ind) {
+  const toks = s.match(/<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<![^>]*>|<[^>]+>|[^<]+/g) || [];
+  const out = []; let lvl = 0;
+  const isOpen = (t) => t[0] === "<" && !t.startsWith("</") && !t.endsWith("/>") && !/^<[?!]/.test(t);
+  for (let k = 0; k < toks.length; k++) {
+    const t = toks[k];
+    if (t[0] !== "<" || /^<!\[CDATA\[/.test(t)) { const txt = t[0] === "<" ? t : t.trim(); if (txt) out.push(ind.repeat(lvl) + txt); continue; }
+    if (t.startsWith("</")) { lvl = Math.max(0, lvl - 1); out.push(ind.repeat(lvl) + t); continue; }
+    if (isOpen(t)) {
+      const a = toks[k + 1], b = toks[k + 2];
+      if (a && a.startsWith("</")) { out.push(ind.repeat(lvl) + t + a); k += 1; continue; }          // <a></a>
+      if (a && a[0] !== "<" && b && b.startsWith("</")) { out.push(ind.repeat(lvl) + t + a.trim() + b); k += 2; continue; }  // <a>text</a>
+      out.push(ind.repeat(lvl) + t); lvl++; continue;
+    }
+    out.push(ind.repeat(lvl) + t);
+  }
+  return out.join("\n");
+}
+function replaceAll(text, note) {
+  view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text }, userEvent: "input.format" });
+  toast(note + " — Ctrl+Z to undo");
+}
+function pyWhere(msg, text) {   // ruff reports UTF-8 byte offsets: turn them into line/col and put the cursor there
+  const m = /\s+at byte range (\d+)\.\.(\d+)/.exec(msg); if (!m) return msg;
+  const pos = new TextDecoder().decode(new TextEncoder().encode(text).slice(0, +m[1])).length, lc = posToLineCol(text, pos);
+  jumpTo({ from: Math.min(pos, view.state.doc.length) });
+  return `line ${lc.line}, col ${lc.col} — ${msg.slice(0, m.index)}`;
+}
+async function doFormat(minify) {
+  const t = tabs[active], text = view.state.doc.toString(), mode = resolvedMode(t), ind = indentStr();
+  if (!text.trim()) return;
+  if (mode === "json") {
+    const v = validateJson(text);
+    if (!v.ok) { validateNow(false); toast("Fix the JSON first: " + v.text); return; }
+    if (v.text.startsWith("valid JSON Lines")) {
+      if (!minify) { toast("JSON Lines — each line is one record; Minify cleans every line, Format would break the format."); return; }
+      replaceAll(text.split(/\r?\n/).map((l) => l.trim() ? minifyJson(l) : l).join("\n"), "Minified every line");
+      return;
+    }
+    replaceAll(minify ? minifyJson(text) : formatJson(text, ind), minify ? "Minified" : "Formatted");
+  } else if (mode === "xml") {
+    const v = validateXml(text);
+    if (!v.ok && !confirm(v.text + " — format anyway?")) return;
+    replaceAll(minify ? text.replace(/>\s+</g, "><").trim() : formatXml(text, ind), minify ? "Minified" : "Formatted");
+  } else if (mode === "html") {
+    replaceAll(minify ? text.replace(/>\s+</g, "><").replace(/\s{2,}/g, " ").trim()
+      : html_beautify(text, { indent_size: ind === "\t" ? 1 : ind.length, indent_char: ind === "\t" ? "\t" : " ", wrap_line_length: 0, preserve_newlines: true, max_preserve_newlines: 1 }),
+      minify ? "Minified" : "Formatted");
+  } else if (mode === "sql") {
+    if (minify) { toast("Minify works on JSON, XML and HTML."); return; }
+    let out;
+    try { out = sqlFormat(text, { language: "postgresql", tabWidth: ind === "\t" ? 2 : ind.length, useTabs: ind === "\t", keywordCase: "upper", linesBetweenQueries: 2 }); }
+    catch (e) { toast("Can't format this SQL: " + String(e.message || e).split("\n")[0], 7000); return; }
+    replaceAll(out, "Formatted SQL (PostgreSQL style, like SQL Studio)");
+  } else if (mode === "python") {
+    if (minify) { toast("Minify works on JSON, XML and HTML."); return; }
+    toast("Formatting Python…", 15000);
+    let out;
+    try {
+      await pyLoad("./vendor/ruff_fmt_bg.wasm?v=1");
+      out = await pyFormat(text, ind === "\t" ? { indent_style: "tab" } : { indent_style: "space", indent_width: 4 });   // PEP 8: 4 spaces, whatever the 2-space default says
+    } catch (e) { toast("Can't format this Python: " + pyWhere(String(e.message || e).split("\n")[0], text), 7000); return; }
+    if (view.state.doc.toString() !== text) { toast("The text changed while formatting — nothing applied."); return; }
+    replaceAll(out, "Formatted Python (ruff, Black style)");
+  } else toast("Format works on JSON, XML, HTML, Python and SQL — pick the language at the left of the toolbar.");
+}
+$("btnFormat").onclick = () => doFormat(false);
+$("btnMinify").onclick = () => doFormat(true);
+$("indent").onchange = () => view.dispatch({ effects: indentComp.reconfigure(indentUnit.of(indentStr())) });
+$("mode").onchange = () => {
+  const t = tabs[active]; t.mode = $("mode").value;
+  if (t.mode === "auto") t.detected = detect(view.state.sliceDoc(0, 4000));
+  view.dispatch({ effects: langComp.reconfigure(langExt(resolvedMode(t))) });
+  updateStatus(); scheduleValidate(); persistSoon(); previewSoon();
+};
+
+// ---------------------------------------------------------------- line tools (selection or whole text, one undo step)
+function lineRange() {
+  const st = view.state, sel = st.selection.main;
+  if (sel.empty && st.selection.ranges.length === 1) return { from: 0, to: st.doc.length, whole: true };
+  const a = st.doc.lineAt(st.selection.ranges.reduce((m, r) => Math.min(m, r.from), Infinity));
+  const b = st.doc.lineAt(st.selection.ranges.reduce((m, r) => Math.max(m, r.to), 0));
+  return { from: a.from, to: b.to };
+}
+function applyLines(fn, label) {
+  const r = lineRange(), lines = view.state.sliceDoc(r.from, r.to).split(/\r?\n/);
+  const trailing = lines.length > 1 && lines[lines.length - 1] === "";   // a final newline stays at the end
+  if (trailing) lines.pop();
+  const before = lines.length, out = fn(lines);
+  if (out == null) return;
+  view.dispatch({ changes: { from: r.from, to: r.to, insert: out.join("\n") + (trailing ? "\n" : "") }, userEvent: "input.lines" });
+  toast(`${label}: ${before.toLocaleString()} → ${out.length.toLocaleString()} lines${r.whole ? "" : " (selection)"} — Ctrl+Z to undo`);
+}
+const natural = new Intl.Collator(undefined, { numeric: true, sensitivity: "variant" });
+const naturalI = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+const num = (s) => { const m = s.match(/-?\d+(?:[.,]\d+)?/); return m ? parseFloat(m[0].replace(",", ".")) : Infinity; };
+const dedupe = (lines, key) => { const seen = new Set(); return lines.filter((l) => { const k = key(l); if (seen.has(k)) return false; seen.add(k); return true; }); };
+const LINE_OPS = {
+  sortAZ: ["Sorted A → Z", (l) => l.sort(natural.compare)],
+  sortZA: ["Sorted Z → A", (l) => l.sort((a, b) => natural.compare(b, a))],
+  sortAZi: ["Sorted, ignoring case", (l) => l.sort(naturalI.compare)],
+  sortNum: ["Sorted by number", (l) => l.sort((a, b) => num(a) - num(b) || natural.compare(a, b))],
+  sortLen: ["Sorted by length", (l) => l.sort((a, b) => a.length - b.length || natural.compare(a, b))],
+  reverse: ["Reversed", (l) => l.reverse()],
+  dedupe: ["Removed duplicates", (l) => dedupe(l, (x) => x)],
+  dedupeI: ["Removed duplicates (ignore case)", (l) => dedupe(l, (x) => x.toLowerCase())],
+  dupesOnly: ["Kept duplicated lines", (l) => { const c = new Map(); l.forEach((x) => c.set(x, (c.get(x) || 0) + 1)); return dedupe(l.filter((x) => c.get(x) > 1), (x) => x); }],
+  trim: ["Trimmed", (l) => l.map((x) => x.trim())],
+  trimEnd: ["Removed trailing spaces", (l) => l.map((x) => x.replace(/\s+$/, ""))],
+  noEmpty: ["Removed empty lines", (l) => l.filter((x) => x !== "")],
+  noBlank: ["Removed blank lines", (l) => l.filter((x) => x.trim() !== "")],
+  upper: ["UPPER CASE", (l) => l.map((x) => x.toUpperCase())],
+  lower: ["lower case", (l) => l.map((x) => x.toLowerCase())],
+  title: ["Title Case", (l) => l.map((x) => x.toLowerCase().replace(/(^|[\s\-_/(])(\p{L})/gu, (m, a, b) => a + b.toUpperCase()))],
+  sqlIn: ["Quoted for SQL IN", (l) => { const v = l.filter((x) => x.trim()).map((x) => `'${x.trim().replace(/'/g, "''")}'`); return v.map((x, i) => x + (i < v.length - 1 ? "," : "")); }],
+  wrap: ["Added text", (l) => { const pre = prompt("Text BEFORE each line (can be empty):", "\""); if (pre === null) return null;
+                                 const suf = prompt("Text AFTER each line (can be empty):", "\","); if (suf === null) return null; return l.map((x) => pre + x + suf); }],
+  number: ["Numbered", (l) => { const w = String(l.length).length; return l.map((x, i) => String(i + 1).padStart(w, " ") + "  " + x); }],
+  join: ["Joined", (l) => { const d = prompt("Join the lines with (\\t = tab):", ", "); if (d === null) return null; return [l.join(d.replace(/\\t/g, "\t"))]; }],
+  split: ["Split", (l) => { const d = prompt("Split at (text or /regex/):", ","); if (!d) return null;
+                            const sep = /^\/.+\/$/.test(d) ? new RegExp(d.slice(1, -1)) : d.replace(/\\t/g, "\t"); return l.flatMap((x) => x.split(sep)); }],
+  tabsToCols: ["Converted", (l) => { const tabbed = l.some((x) => x.includes("\t"));
+                                     return l.map((x) => tabbed ? splitCsv(x, "\t").map(csvCell).join(",") : splitCsv(x, ",").join("\t")); }],
+};
+const csvCell = (v) => /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+$("linesMenu").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-op]"); if (!b) return;
+  $("linesMenu").open = false;
+  const [label, fn] = LINE_OPS[b.dataset.op]; applyLines(fn, label);
+});
+document.addEventListener("click", (e) => { if (!e.target.closest("#linesMenu")) $("linesMenu").open = false; });
+
+// ---------------------------------------------------------------- regex tools
+function toggleRegex() { $("regexBar").classList.toggle("show"); if ($("regexBar").classList.contains("show")) $("rx").focus(); }
+$("btnRegex").onclick = toggleRegex;
+function getRx(global) {
+  const src = $("rx").value; if (!src) { $("rxInfo").textContent = "type a regex first"; return null; }
+  try { const r = new RegExp(src, ($("rxI").checked ? "i" : "") + (global ? "g" : "")); $("rx").classList.remove("bad"); return r; }
+  catch (e) { $("rx").classList.add("bad"); $("rxInfo").textContent = e.message; return null; }
+}
+$("rx").addEventListener("input", () => { $("rx").classList.remove("bad"); $("rxInfo").textContent = ""; });
+$("rx").addEventListener("keydown", (e) => { if (e.key === "Enter") $("regexBar").querySelector('[data-rx="count"]').click(); });
+$("regexBar").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-rx]"); if (!b) return;
+  const op = b.dataset.rx, rx = getRx(op === "extract" || op === "count"); if (!rx) return;
+  if (op === "keep") applyLines((l) => l.filter((x) => rx.test(x)), "Kept matching lines");
+  if (op === "drop") applyLines((l) => l.filter((x) => !rx.test(x)), "Removed matching lines");
+  if (op === "count" || op === "extract") {
+    const r = lineRange(), text = view.state.sliceDoc(r.from, r.to), out = [];
+    let n = 0, linesHit = 0;
+    for (const line of text.split(/\r?\n/)) {
+      let hit = false;
+      for (const m of line.matchAll(rx)) { n++; hit = true; if (op === "extract") out.push(m.length > 1 ? m.slice(1).map((g) => g ?? "").join("\t") : m[0]); if (out.length > 2e6) break; }
+      if (hit) linesHit++;
+    }
+    $("rxInfo").textContent = `${n.toLocaleString()} match(es) on ${linesHit.toLocaleString()} line(s)`;
+    if (op === "extract") { if (!n) return; addTab(`matches of ${tabs[active].name}`, out.join("\n"), "plain"); toast(`${n.toLocaleString()} match(es) → new tab`); }
+  }
+});
+$("btnFind").onclick = () => { openSearchPanel(view); };
+
+// ---------------------------------------------------------------- view options
+function toggleWrap() {
+  wrapOn = !wrapOn; store.set("te_wrap", wrapOn ? "1" : "0"); $("btnWrap").classList.toggle("on", wrapOn);
+  view.dispatch({ effects: wrapComp.reconfigure(wrapOn ? EditorView.lineWrapping : []) }); updateStatus();
+}
+$("btnWrap").onclick = toggleWrap; $("btnWrap").classList.toggle("on", wrapOn);
+let folded = false;
+$("btnFold").onclick = () => { folded = !folded; (folded ? foldAll : unfoldAll)(view); $("btnFold").textContent = folded ? "⊞ Unfold" : "⊟ Fold"; };
+$("fontSize").value = String(fontPx);
+$("fontSize").onchange = () => { fontPx = +$("fontSize").value; store.set("te_font", String(fontPx)); view.dispatch({ effects: sizeComp.reconfigure(fontTheme(fontPx)) }); updateStatus(); };
+
+// ---------------------------------------------------------------- visualize: how the HTML / CSS renders (live, next to the editor)
+// The page is shown in an iframe with an empty sandbox: no scripts, no same-origin, no forms, no top navigation — so a
+// pasted page can't touch this editor or the Toolbox origin. "run scripts" adds allow-scripts only (still no same-origin).
+const previewing = () => $("main").classList.contains("previewing");
+let pvTimer, pvLast = null;
+function togglePreview() {
+  if (previewing()) { $("main").classList.remove("previewing"); $("btnVisualize").classList.remove("on"); $("pvFrame").srcdoc = ""; pvLast = null; return; }
+  if (merge) closeCompare();
+  if (resolvedMode(tabs[active]) !== "html") { toast("Visualize shows HTML (with its CSS) — pick HTML as the language, or paste a page."); return; }
+  $("main").classList.add("previewing"); $("btnVisualize").classList.add("on");
+  renderPreview(true);
+}
+function previewSoon() { if (previewing()) { clearTimeout(pvTimer); pvTimer = setTimeout(() => renderPreview(false), 300); } }
+function renderPreview(force) {
+  if (!previewing()) return;
+  const t = tabs[active], isHtml = resolvedMode(t) === "html", text = isHtml ? view.state.doc.toString() : "";
+  const doc = isHtml ? text : '<body style="font:14px system-ui;color:#6b7180;padding:18px">This tab is not HTML — nothing to show.</body>';
+  if (!force && doc === pvLast) return;
+  pvLast = doc;
+  const f = $("pvFrame"), sb = $("pvScripts").checked ? "allow-scripts" : "";
+  if (f.getAttribute("sandbox") !== sb) f.setAttribute("sandbox", sb);
+  f.srcdoc = doc;
+  $("pvInfo").textContent = isHtml ? fmtBytes(text.length) : "";
+}
+$("btnVisualize").onclick = togglePreview;
+$("pvClose").onclick = togglePreview;
+$("pvReload").onclick = () => renderPreview(true);
+$("pvScripts").onchange = () => renderPreview(true);
+$("pvSize").onchange = () => {
+  const v = $("pvSize").value, f = $("pvFrame");
+  $("pvScroll").classList.toggle("sized", v !== "fit"); f.style.width = v === "fit" ? "100%" : v + "px";
+};
+
+// ---------------------------------------------------------------- mask: find sensitive values → a JSON (original → masked) you can edit → mask the text
+// Detectors run most-specific first; a character claimed by one detector is never claimed again (so a JWT is not also
+// a "long token" and a card number is not also a phone). The mapping is applied by exact text, longest key first, in ONE pass
+// (a masked value is never masked again). Everything stays in the browser.
+const luhn = (d) => { let sum = 0, alt = false; for (let i = d.length - 1; i >= 0; i--) { let n = +d[i]; if (alt) { n *= 2; if (n > 9) n -= 9; } sum += n; alt = !alt; } return sum % 10 === 0; };
+const VD = [[0,1,2,3,4,5,6,7,8,9],[1,2,3,4,0,6,7,8,9,5],[2,3,4,0,1,7,8,9,5,6],[3,4,0,1,2,8,9,5,6,7],[4,0,1,2,3,9,5,6,7,8],[5,9,8,7,6,0,4,3,2,1],[6,5,9,8,7,1,0,4,3,2],[7,6,5,9,8,2,1,0,4,3],[8,7,6,5,9,3,2,1,0,4],[9,8,7,6,5,4,3,2,1,0]];
+const VP = [[0,1,2,3,4,5,6,7,8,9],[1,5,7,6,2,8,3,0,9,4],[5,8,0,3,7,9,6,1,4,2],[8,9,1,6,0,4,3,5,2,7],[9,4,5,3,1,2,6,8,7,0],[4,2,8,6,5,7,3,9,0,1],[2,7,9,3,8,0,6,4,1,5],[7,0,4,6,9,1,3,2,5,8]];
+const verhoeff = (d) => { let c = 0; for (let i = d.length - 1, k = 0; i >= 0; i--, k++) c = VD[c][VP[k % 8][+d[i]]]; return c === 0; };   // the check Aadhaar numbers carry
+const ibanOk = (s) => { const r = (s.slice(4) + s.slice(0, 4)).replace(/[A-Z]/g, (c) => c.charCodeAt(0) - 55); let m = 0; for (const ch of r) m = (m * 10 + +ch) % 97; return m === 1; };
+const SECRET_WORDS = [["password", "PASSWORD"], ["passwd", "PASSWORD"], ["passphrase", "PASSWORD"], ["secret", "SECRET"], ["token", "TOKEN"], ["apikey", "KEY"],
+  ["accesskey", "KEY"], ["privatekey", "KEY"], ["authorization", "TOKEN"], ["credential", "SECRET"], ["sessionid", "TOKEN"], ["signature", "SECRET"], ["connectionstring", "SECRET"]];
+const SECRET_EXACT = { pwd: "PASSWORD", pass: "PASSWORD", auth: "TOKEN", cookie: "TOKEN", bearer: "TOKEN", key: "KEY", salt: "SECRET", otp: "SECRET", pin: "SECRET", cvv: "CARD", cvc: "CARD" };
+const PII_EXACT = { email: "EMAIL", emailaddress: "EMAIL", mail: "EMAIL", phone: "PHONE", phonenumber: "PHONE", mobile: "PHONE", mobilenumber: "PHONE", tel: "PHONE", telephone: "PHONE", cell: "PHONE", contactnumber: "PHONE",
+  ssn: "SSN", socialsecuritynumber: "SSN", aadhaar: "AADHAAR", aadhar: "AADHAAR", pan: "PAN", pannumber: "PAN", passport: "ID", passportnumber: "ID", licensenumber: "ID", nationalid: "ID", taxid: "ID",
+  name: "NAME", firstname: "NAME", lastname: "NAME", fullname: "NAME", surname: "NAME", givenname: "NAME", familyname: "NAME", middlename: "NAME", username: "NAME", customername: "NAME", displayname: "NAME", contactname: "NAME",
+  user: "NAME", login: "NAME", owner: "NAME", author: "NAME", customer: "NAME", employee: "NAME", patient: "NAME", applicant: "NAME", candidate: "NAME", sender: "NAME", recipient: "NAME", requester: "NAME",
+  address: "ADDRESS", streetaddress: "ADDRESS", street: "ADDRESS", addressline1: "ADDRESS", addressline2: "ADDRESS", postcode: "ADDRESS", postalcode: "ADDRESS", zip: "ADDRESS", zipcode: "ADDRESS",
+  dob: "DOB", dateofbirth: "DOB", birthdate: "DOB", birthday: "DOB", card: "CARD", cardnumber: "CARD", creditcard: "CARD", iban: "IBAN", accountnumber: "ACCOUNT", bankaccount: "ACCOUNT", ip: "IP", ipaddress: "IP" };
+// Words in front of "name" that mean a thing, not a person (filename, hostname, tablename …): those are not masked by the "…name" rule.
+const NOT_PERSON = /(?:file|host|db|database|table|schema|path|class|type|field|column|col|key|server|domain|dir|folder|node|tag|task|job|package|bucket|app|project|product|item|event|method|function|func|var|variable|property|attribute|index|sheet|list|env|service|container|image|branch|repo|module|label|group|team|org|organization|organisation|company|brand|city|country|state|queue|topic|stream|cluster|instance|region|zone|account|bank|role|dept|department|sys|system|machine|computer|device|code|param|arg)$/;
+function keyCategory(key) {
+  const n = key.toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (SECRET_EXACT[n]) return [SECRET_EXACT[n], false];
+  for (const [w, c] of SECRET_WORDS) if (n.includes(w)) return [c, false];
+  if (PII_EXACT[n]) return [PII_EXACT[n], true];       // second item: the value may contain spaces ("Jane Q. Smith")
+  // longer field names: aadhaar_number, applicant_name, Date of Birth, mobile_no, home address …
+  if (n.includes("aadhaar") || n.includes("aadhar") || n === "uid" || n === "uidai") return ["AADHAAR", true];
+  if (n.includes("birth")) return ["DOB", true];
+  if (n.includes("email")) return ["EMAIL", true];
+  if (/(?:mobile|phone|contact|whatsapp)(?:no|num|number)?$/.test(n)) return ["PHONE", true];
+  if (/^pan(?:no|num|number|card)$/.test(n)) return ["PAN", true];
+  if (/(?:passport|licen[cs]e|nationalid|voterid|driving)(?:no|num|number|id)?$/.test(n)) return ["ID", true];
+  if (/(?:ssn|socialsecurity)(?:no|num|number)?$/.test(n)) return ["SSN", true];
+  if (/(?:account|acct|iban)(?:no|num|number)$/.test(n)) return ["ACCOUNT", true];
+  if (/address$/.test(n) && !/^(?:ip|mac|web|url|host|ipv[46])/.test(n)) return ["ADDRESS", true];
+  if (/(?:created|modified|updated|submitted|requested|approved|reviewed|assigned|prepared|raised|entered|uploaded|edited|checked|verified|authori[sz]ed|signed|owned|posted|sent|written|reported|closed|rejected)(?:by|to)$/.test(n)) return ["NAME", true];   // Created By, Assigned To …
+  if (/^(?:approver|requester|requestor|reviewer|submitter|creator|editor|modifier|manager|supervisor|reporter|assignee|initiator|originator|checker|verifier|signatory|beneficiary|payee|payer|holder|cardholder|accountholder)$/.test(n)) return ["NAME", true];
+  if (/^nameof/.test(n)) return ["NAME", true];                  // "Name of applicant"
+  if (n.length > 4 && n.endsWith("name") && !NOT_PERSON.test(n.slice(0, -4))) return ["NAME", true];
+  return null;
+}
+const SKIP_VALUE = /^(?:null|none|true|false|undefined|nil|n\/a|\[[A-Z_]+_\d+\]|\$\{.*\}|\{\{.*\}\}|<.*>|\*+|x+)$/i;
+const DETECTORS = [
+  ["PRIVATE_KEY", /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g],
+  ["JWT", /\beyJ[\w-]{8,}\.eyJ[\w-]{8,}\.[\w-]{8,}\b/g],
+  ["KEY", /\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|\bAIza[\w-]{35}\b|\bgh[pousr]_[A-Za-z0-9]{36,}\b|\bgithub_pat_\w{40,}\b|\bxox[abprs]-[\w-]{10,}\b|\b[sr]k_(?:live|test)_[A-Za-z0-9]{16,}\b|\bsk-[A-Za-z0-9_-]{32,}\b|\bglpat-[\w-]{20,}\b/g],
+  ["PASSWORD", /(?<=:\/\/[^\s:@\/'"]+:)[^\s@\/'"]+(?=@)/g],                                          // user:PASSWORD@host
+  ["TOKEN", /(?<=\bBearer\s+)[\w.~+\/-]{8,}=*/gi],
+  ["EMAIL", /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b/g],
+  ["CARD", /\b\d(?:[ -]?\d){12,18}\b/g, (m) => { const d = m.replace(/\D/g, ""); return /^[2-6]/.test(d) && (d.length >= 14 || /[ -]/.test(m)) && d.length <= 19 && luhn(d); }],
+  ["IBAN", /\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,4})?\b/g, (m) => { const c = m.replace(/ /g, ""); return c.length >= 15 && c.length <= 34 && ibanOk(c); }],
+  ["SSN", /\b\d{3}-\d{2}-\d{4}\b/g, (m) => !/^(000|666|9)/.test(m)],
+  ["AADHAAR", /\b[2-9]\d{3}[ -]\d{4}[ -]\d{4}\b/g],                                                // 2345 6789 0123 / 2345-6789-0123
+  ["AADHAAR", /(?<=\b(?:aadhaar|aadhar|uid)\b[^\n\d]{0,20})[2-9]\d{3}[ -]?\d{4}[ -]?\d{4}\b/gi],         // any spacing, right after the word
+  ["AADHAAR", /\b[2-9]\d{11}\b/g, (m) => verhoeff(m)],                                                // 12 digits in a row: only if the checksum holds
+  ["PAN", /\b[A-Z]{5}\d{4}[A-Z]\b/g],
+  ["MAC", /\b(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}\b/g],
+  ["IP", /\b(?:\d{1,3}\.){3}\d{1,3}\b/g, (m) => m.split(".").every((x) => +x <= 255)],
+  ["IP", /\b(?:[0-9A-Fa-f]{1,4}:){2,7}[0-9A-Fa-f]{1,4}\b|\b(?:[0-9A-Fa-f]{1,4}:){1,7}:(?:[0-9A-Fa-f]{1,4})?\b/g, (m) => /[a-fA-F]|::/.test(m) || m.split(":").length === 8],
+  ["NAME", /(?<=\b(?:Mr|Mrs|Ms|Miss|Mx|Dr|Prof|Shri|Smt|Sri)\.?[ \t]+)[A-Z][a-z]+(?:[ \t]+[A-Z][a-z]+){0,2}\b/g],     // Mr. John Smith
+  ["NAME", /(?<=(?:\b[Bb][Yy]|\bCc|\bBcc|\bAttn\.?)[ \t]*[:\-–—]*[ \t]+)(?:[A-Z][a-z]+|[A-Z]{2,})(?:[ \t]+(?:[A-Z][a-z]+|[A-Z]{2,})){1,2}\b/g,   // reviewed by Priya Sharma
+    (m) => !/^(?:The|This|That|Microsoft|Google|Amazon|Default|System|Admin|Default|Support|Team|Email|Mail)\b/.test(m)],
+  ["NAME", /(?<=\b(?:Dear|Hi|Hello|Hey|Regards|Sincerely|Cheers)\b,?[ \t]+)[A-Z][a-z]+(?:[ \t]+[A-Z][a-z]+)?\b/g,   // Dear John Smith
+    (m) => !/^(?:Mr|Mrs|Ms|Miss|Mx|Dr|Prof|Shri|Smt|Sri|World|There|All|Team|Everyone|Everybody|Sir|Madam|User|Admin|Support|Again|Friend|Guys|Folks)\b/.test(m)],
+  ["PHONE", /(?<![\w.])\+?\d[\d ().-]{8,17}\d(?![\w])/g, (m) => {
+    const d = m.replace(/\D/g, "");
+    if (d.length < 10 || d.length > 15) return false;
+    if (/^\d{4}-\d{2}-\d{2}/.test(m)) return false;                 // a date
+    return m.startsWith("+") || /[ ().-]/.test(m) || /^[6-9]\d{9}$/.test(d);   // bare 10 digits only as an Indian mobile (epoch seconds start with 1)
+  }],
+];
+// A table whose HEADER names sensitive columns ("Name,Phone,Aadhaar" / tab / | / ;): every cell under such a header is masked.
+function scanTable(text, claim) {
+  const lines = []; let pos = 0;
+  for (const l of text.split("\n")) { lines.push([pos, l]); pos += l.length + 1; }
+  const cellsOf = (line, d) => {            // [start, end) of each trimmed, unquoted cell
+    const out = []; let start = 0, q = false;
+    for (let i = 0; i <= line.length; i++) {
+      const ch = line[i];
+      if (ch === '"') q = !q;
+      else if (i === line.length || (ch === d && !q)) {
+        let a = start, b = i;
+        while (a < b && /\s/.test(line[a])) a++;
+        while (b > a && /\s/.test(line[b - 1])) b--;
+        if (b - a >= 2 && line[a] === '"' && line[b - 1] === '"') { a++; b--; }
+        out.push([a, b]); start = i + 1;
+      }
+    }
+    return out;
+  };
+  for (let i = 0; i < lines.length - 1; i++) {
+    const [lp, line] = lines[i];
+    if (line.length > 2000 || line.length < 3) continue;
+    for (const d of [",", "\t", "|", ";"]) {
+      if (!line.includes(d)) continue;
+      const head = cellsOf(line, d);
+      if (head.length < 2) continue;
+      const names = head.map(([a, b]) => line.slice(a, b));
+      if (!names.every((x) => !x || /^[A-Za-z_][\w .\/()-]{0,40}$/.test(x))) continue;      // a header is words, not data
+      const cats = names.map((x) => (x ? keyCategory(x) : null));
+      if (!cats.some(Boolean)) continue;
+      let j = i + 1;
+      for (; j < lines.length; j++) {
+        const [rp, row] = lines[j];
+        if (!row.trim() || row.length > 5000) break;
+        const cells = cellsOf(row, d);
+        if (cells.length !== head.length) break;
+        cells.forEach(([a, b], k) => {
+          const v = row.slice(a, b);
+          if (cats[k] && v && !SKIP_VALUE.test(v) && !/^[-:\s]+$/.test(v)) claim(rp + a, rp + b, cats[k][0]);
+        });
+      }
+      i = j - 1;
+      break;
+    }
+  }
+}
+function scanSensitive(text, offset) {
+  const taken = new Uint8Array(text.length), found = [];
+  const free = (s, e) => { for (let i = s; i < e; i++) if (taken[i]) return false; return true; };
+  const claim = (s, e, cat) => { if (e <= s || !free(s, e)) return; taken.fill(1, s, e); found.push({ s, value: text.slice(s, e), cat }); };
+  for (const [cat, rx, ok] of DETECTORS.slice(0, 3)) for (const m of text.matchAll(rx)) if (!ok || ok(m[0])) claim(m.index, m.index + m[0].length, cat);
+  // key = value pairs ("password": "x", PASSWORD=x, name: Jane) — the key decides what the value is
+  const KV = /(["']?)\b([A-Za-z_][\w.-]{0,40}(?:[ \t]+[A-Za-z_][\w.-]{0,40}){0,2})\1[ \t]*[:=][ \t]*(?:"((?:[^"\\\n]|\\.)*)"|'((?:[^'\\\n]|\\.)*)'|([^\s,;&"'}\])][^\n,;&"'}\]]*))/g;
+  let m;
+  while ((m = KV.exec(text))) {
+    KV.lastIndex = m.index + m[0].search(/[:=]/) + 1;                 // keep looking right after the separator: a skipped or short value must not hide the next "key:"
+    const kc = keyCategory(m[2]); if (!kc) continue;
+    let val = m[3] ?? m[4] ?? m[5] ?? "";
+    val = val.replace(/^(?:bearer|basic)\s+/i, "");                  // Authorization: Bearer <token> — mask the token only
+    if (m[5] != null) {
+      val = kc[1] ? val.split(/ {2,}|\t|\s+(?=[A-Za-z_][\w.-]{0,40}[ \t]*[:=])/)[0].replace(/\s+$/, "") : val.split(/\s/)[0];   // a name may hold single spaces; stop at the next "key:"
+    }
+    if (!val || val.length > 300 || SKIP_VALUE.test(val.trim())) continue;
+    const at = m.index + m[0].lastIndexOf(val, m[0].length);
+    claim(at, at + val.length, kc[0]);
+    KV.lastIndex = Math.max(KV.lastIndex, at + val.length);
+  }
+  scanTable(text, claim);
+  for (const [cat, rx, ok] of DETECTORS.slice(3)) for (const m of text.matchAll(rx)) if (!ok || ok(m[0])) claim(m.index, m.index + m[0].length, cat);
+  const TOK = /\b[A-Za-z0-9_-]{32,}\b/g;                         // anything long and key-looking that nothing else claimed
+  for (const m of text.matchAll(TOK)) {
+    const v = m[0];
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v) || !/\d/.test(v) || !/[A-Za-z]/.test(v) || /^(.)\1+$/.test(v)) continue;
+    claim(m.index, m.index + v.length, "TOKEN");
+  }
+  found.sort((a, b) => a.s - b.s);
+  return found;
+}
+let maskView = null, maskScope = null;
+const maskTpl = (cat, n) => `[${cat}_${n}]`;
+function maskParse(text) {   // → { map } or { error }
+  const err = jsonError(text, 0, text.length);
+  if (err) { const lc = posToLineCol(text, err.pos); return { error: `JSON error at line ${lc.line}, col ${lc.col}: ${err.msg}` }; }
+  let o; try { o = JSON.parse(text); } catch (e) { return { error: String(e.message || e) }; }
+  if (!o || typeof o !== "object" || Array.isArray(o)) return { error: 'The JSON must be an object like { "original": "masked" }' };
+  for (const [k, v] of Object.entries(o)) if (typeof v !== "string") return { error: `The value for ${JSON.stringify(k.slice(0, 30))} must be a string` };
+  return { map: o };
+}
+function maskInfo(msg, bad) { $("maskInfo").textContent = msg; $("maskInfo").classList.toggle("bad", !!bad); }
+function maskStatus() {
+  const r = maskParse(maskView.state.doc.toString());
+  if (r.error) maskInfo(r.error, true); else maskInfo(`${Object.keys(r.map).length.toLocaleString()} value(s) to mask`);
+  return r;
+}
+function maskScan(addTo, extra) {   // add every sensitive value in the scope that the mapping doesn't know yet
+  const text = view.state.sliceDoc(maskScope.from, maskScope.to), map = { ...addTo }, counters = {};
+  for (const v of Object.values(map)) { const m = /^\[([A-Z_]+?)_(\d+)\]$/.exec(v); if (m) counters[m[1]] = Math.max(counters[m[1]] || 0, +m[2]); }
+  const used = new Set(Object.values(map));
+  let added = 0;
+  const nameMask = {};
+  for (const [k, v] of Object.entries(map)) if (/^\[NAME_\d+\]$/.test(v)) nameMask[k.toLowerCase().replace(/\s+/g, " ")] = v;
+  const found = scanSensitive(text).concat(extra || []);
+  for (const f of found) {   // a name seen once: its other spellings (asha verma, ASHA VERMA) are the same person
+    if (f.cat !== "NAME" || f.value.length < 4) continue;
+    // other spellings of one person: any letter case for a full name (asha verma), but for a single word only ALL CAPS
+    // ("amber" the colour must not be masked because "Amber" is a name)
+    const multi = /\s/.test(f.value), pat = f.value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const rx = multi ? new RegExp("(?<![A-Za-z])" + pat.replace(/\s+/g, "\\s+") + "(?![A-Za-z])", "gi") : new RegExp("(?<![A-Za-z])" + pat.toUpperCase() + "(?![A-Za-z])", "g");
+    for (const m of text.matchAll(rx)) if (m[0] !== f.value && !found.some((o) => o.value === m[0])) found.push({ s: m.index, value: m[0], cat: "NAME", of: f.value });
+  }
+  for (const f of found) {
+    if (f.value in map) continue;
+    const low = f.value.toLowerCase().replace(/\s+/g, " ");        // one person, one mask — whatever the letter case
+    if (f.cat === "NAME" && nameMask[low]) { map[f.value] = nameMask[low]; added++; continue; }
+    let mask; do { counters[f.cat] = (counters[f.cat] || 0) + 1; mask = maskTpl(f.cat, counters[f.cat]); } while (used.has(mask));
+    used.add(mask); map[f.value] = mask; added++;
+    if (f.cat === "NAME") nameMask[low] = mask;
+  }
+  return { map, added };
+}
+function openMask() {
+  if (merge) { toast("Close the compare view first."); return; }
+  const t = tabs[active], sel = view.state.selection.main;
+  maskScope = sel.empty ? { from: 0, to: view.state.doc.length, whole: true } : { from: sel.from, to: sel.to };
+  $("maskScope").textContent = maskScope.whole ? "whole text" : "selection only";
+  const base = t.maskMap || {};
+  const { map, added } = maskScan(base);
+  const doc = JSON.stringify(map, null, 2);
+  if (!maskView) {
+    maskView = new EditorView({ parent: $("maskEditor"), state: EditorState.create({ doc, extensions: [basicSetup, json(), theme, EditorView.lineWrapping,
+      EditorView.updateListener.of((u) => { if (u.docChanged) { maskStatus(); } })] }) });
+  } else maskView.dispatch({ changes: { from: 0, to: maskView.state.doc.length, insert: doc } });
+  $("maskDlg").classList.add("show"); document.body.classList.add("masking");
+  maskStatus();
+  if (!Object.keys(map).length) maskInfo('Nothing sensitive found — add your own: { "original": "masked" }');
+  else if (added) $("maskInfo").textContent += ` (${added} found)`;
+  maskView.focus();
+}
+function closeMask() { $("maskDlg").classList.remove("show"); document.body.classList.remove("masking"); view.focus(); }
+function maskReplace(map, label) {   // apply {from: to} on the scope, one pass, longest key first, one undo step
+  const keys = Object.keys(map).filter((k) => k !== "").sort((a, b) => b.length - a.length);
+  if (!keys.length) { toast("The JSON has no values."); return; }
+  const rx = new RegExp(keys.map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"), "g");
+  const text = view.state.sliceDoc(maskScope.from, maskScope.to), changes = []; let n = 0;
+  for (const m of text.matchAll(rx)) { const to = map[m[0]]; if (to === m[0]) continue; changes.push({ from: maskScope.from + m.index, to: maskScope.from + m.index + m[0].length, insert: to }); n++; }
+  if (!n) { toast("No such value in the text" + (maskScope.whole ? "." : " selection.")); return; }
+  view.dispatch({ changes, userEvent: "input.mask" });
+  toast(`${label} ${n.toLocaleString()} place(s) — Ctrl+Z to undo`);
+  return n;
+}
+$("btnMask").onclick = openMask;
+$("maskX").onclick = closeMask;
+$("maskDlg").addEventListener("mousedown", (e) => { if (e.target === $("maskDlg")) closeMask(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("maskDlg").classList.contains("show")) { e.preventDefault(); closeMask(); } });
+$("maskScan").onclick = () => {
+  const r = maskParse(maskView.state.doc.toString()); if (r.error) { maskStatus(); return; }
+  const { map, added } = maskScan(r.map);
+  maskView.dispatch({ changes: { from: 0, to: maskView.state.doc.length, insert: JSON.stringify(map, null, 2) } });
+  maskStatus(); $("maskInfo").textContent += added ? ` (${added} new)` : " (nothing new)";
+};
+// ---- Find names (AI): a BERT name-recognition model (bert-base-NER) run by transformers.js IN THE BROWSER. The files come from
+// this server (/ner/…, installed by scripts/get-ner-model.sh); nothing is fetched from the internet and no text leaves the page.
+let nerPipe = null, aiBusy = false;
+async function loadNer(say) {
+  if (nerPipe) return nerPipe;
+  nerPipe = (async () => {
+    let tf;
+    try { tf = await import("./ner/transformers.min.js"); }
+    catch (e) { throw new Error("The name model is not installed — run scripts/get-ner-model.sh, then restart rt-light."); }
+    const { pipeline, env } = tf;
+    env.allowRemoteModels = false; env.allowLocalModels = true; env.useBrowserCache = false;
+    env.localModelPath = new URL("./ner/models/", location.href).href;
+    env.backends.onnx.wasm.wasmPaths = new URL("./ner/", location.href).href;
+    env.backends.onnx.wasm.numThreads = 1;
+    say("Loading the name model (first time takes a few seconds)…");
+    return pipeline("token-classification", "Xenova/bert-base-NER", { dtype: "q8" });
+  })();
+  nerPipe.catch(() => { nerPipe = null; });
+  return nerPipe;
+}
+function nerChunks(text, size = 1000) {   // pieces ≤ size chars, cut at line ends / sentence ends / spaces
+  const out = []; let i = 0;
+  while (i < text.length) {
+    let j = Math.min(text.length, i + size);
+    if (j < text.length) { const cut = Math.max(text.lastIndexOf("\n", j), text.lastIndexOf(". ", j) + 1, text.lastIndexOf(" ", j)); if (cut > i + size / 2) j = cut; }
+    out.push(text.slice(i, j)); i = j;
+  }
+  return out;
+}
+async function aiNames(text, say) {   // → every spelling of every person's name found in `text`
+  const ner = await loadNer(say), cands = new Set(), chunks = nerChunks(text);
+  for (let c = 0; c < chunks.length; c++) {
+    say(`Finding names… ${Math.round((c / chunks.length) * 100)}%`);
+    await new Promise((r) => setTimeout(r));                              // let the page repaint between pieces
+    // every piece the model calls a person (even unsure ones: the end of a long name is often 0.4), kept as a name when the
+    // run is confident ON AVERAGE; the real spelling is then looked up in the text below
+    const toks = (await ner(chunks[c])).filter((t) => /PER$/.test(t.entity) && t.score >= 0.3).sort((a, b) => a.index - b.index);
+    let cur = null, last = -9, sum = 0, n = 0;
+    const flush = () => { if (cur && n && sum / n >= 0.6 && cur.replace(/[^\p{L}]/gu, "").length >= 3) cands.add(cur.trim()); cur = null; sum = 0; n = 0; };
+    for (const t of toks) {
+      if (t.index !== last + 1) flush();
+      cur = cur === null ? t.word : t.word.startsWith("##") ? cur + t.word.slice(2) : cur + " " + t.word;
+      last = t.index; sum += t.score; n++;
+    }
+    flush();
+  }
+  const found = new Set();   // the model gives the name as it tokenised it; find the real spelling(s) in the text (spaces, dots, hyphens may differ)
+  for (const cand of cands) {
+    if (keyCategory(cand)) continue;                                      // the model sometimes tags a field label ("Aadhaar", "Email", "Password") as a person
+    const letters = [...cand.replace(/[^\p{L}]/gu, "")].map((ch) => ch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    if (letters.length > 60) continue;
+    const rx = new RegExp("(?<!\\p{L})" + letters.join("[\\s.'\u2019-]{0,2}") + "\\p{L}*", "gu");   // \\p{L}*: the model may stop a few letters short of the word
+    for (const m of text.matchAll(rx)) if (!keyCategory(m[0])) found.add(m[0]);   // …and not a label the look-up grew into (Aad → Aadhaar)
+  }
+  return [...found];
+}
+$("maskAI").onclick = async () => {
+  if (aiBusy) return;
+  const r = maskParse(maskView.state.doc.toString()); if (r.error) { maskStatus(); return; }
+  aiBusy = true; $("maskAI").disabled = true;
+  const say = (m) => maskInfo(m);
+  try {
+    const text = view.state.sliceDoc(maskScope.from, maskScope.to);
+    const names = await aiNames(text, say);
+    const { map, added } = maskScan(r.map, names.map((v, i) => ({ s: i, value: v, cat: "NAME" })));
+    maskView.dispatch({ changes: { from: 0, to: maskView.state.doc.length, insert: JSON.stringify(map, null, 2) } });
+    maskStatus(); $("maskInfo").textContent += added ? ` (${added} new, ${names.length} name spelling(s) found by AI)` : " (the AI found no new names)";
+  } catch (e) { maskInfo(String((e && e.message) || e), true); }
+  finally { aiBusy = false; $("maskAI").disabled = false; }
+};
+$("maskApply").onclick = () => {
+  const r = maskStatus(); if (r.error) return;
+  tabs[active].maskMap = r.map;
+  if (maskReplace(r.map, "Masked")) closeMask();
+};
+$("maskUndo").onclick = () => {
+  const r = maskStatus(); if (r.error) return;
+  const back = {}, dup = [];
+  for (const [orig, mask] of Object.entries(r.map)) { if (mask in back) dup.push(mask); else back[mask] = orig; }
+  if (dup.length) { maskInfo(`Can't restore: ${dup.length} masked value(s) are used for more than one original (${dup[0]})`, true); return; }
+  if (maskReplace(back, "Restored")) closeMask();
+};
+$("maskDown").onclick = () => {
+  const r = maskStatus(); if (r.error) return;
+  const a = document.createElement("a"), base = tabs[active].name.replace(/\.\w{1,6}$/, "");
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(r.map, null, 2)], { type: "application/json" })); a.download = base + ".mask.json"; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  tabs[active].maskMap = r.map;
+};
+$("maskLoad").onclick = () => $("maskFile").click();
+$("maskFile").onchange = () => {
+  const f = $("maskFile").files[0]; $("maskFile").value = ""; if (!f) return;
+  const rd = new FileReader();
+  rd.onload = () => { maskView.dispatch({ changes: { from: 0, to: maskView.state.doc.length, insert: String(rd.result) } }); maskStatus(); };
+  rd.readAsText(f);
+};
+
+// ---------------------------------------------------------------- files: open / drop / save
+const BIG = 60 * 1048576;
+function openFiles(files) {
+  const cur = tabs[active];   // an empty, untouched "untitled" tab is replaced by the first file
+  const replace = cur && !cur.dirty && !cur.state.doc.length && cur.name === "untitled" ? cur : null;
+  [...files].forEach((f) => {
+    if (/\.docx$/i.test(f.name)) { openDocx(f, replace); return; }
+    if (f.size > BIG && !confirm(`${f.name} is ${fmtBytes(f.size)} — very big files can make the browser slow. Open it anyway?`)) return;
+    const r = new FileReader();
+    r.onload = () => {
+      const t = addTab(f.name, r.result);
+      t.dirty = false;
+      const k = replace ? tabs.indexOf(replace) : -1;
+      if (k !== -1 && tabs.length > 1) { tabs.splice(k, 1); active = tabs.indexOf(t); }
+      renderTabs(); persistSoon();
+      const ext = (f.name.split(".").pop() || "").toLowerCase();
+      const byExt = { json: "json", jsonl: "json", ndjson: "json", xml: "xml", html: "html", htm: "html", csv: "csv", tsv: "csv", py: "python", pyw: "python", sql: "sql", psql: "sql" }[ext];
+      if (byExt && byExt !== t.detected) { t.mode = byExt; $("mode").value = byExt; view.dispatch({ effects: langComp.reconfigure(langExt(byExt)) }); updateStatus(); scheduleValidate(); }
+    };
+    r.readAsText(f);
+  });
+}
+// A Word .docx is not text: mammoth (via convert.js, loaded now) reads it into HTML, which becomes a Markdown tab.
+async function openDocx(f, replace) {
+  if (!await loadConv()) return;
+  toast(`Reading ${f.name}…`, 8000);
+  try {
+    const { text, warnings } = await conv.docxToMarkdown(await f.arrayBuffer());
+    const t = addTab(f.name.replace(/\.docx$/i, ".md"), text);
+    const k = replace ? tabs.indexOf(replace) : -1;
+    if (k !== -1 && tabs.length > 1 && !replace.state.doc.length) { tabs.splice(k, 1); active = tabs.indexOf(t); }
+    renderTabs(); persistSoon();
+    toast(`Opened ${f.name} as Markdown` + (warnings.length ? ` — ${warnings.length} part(s) could not be kept exactly (see the console)` : "") + ". Convert turns it into HTML, PDF or Word again.", 6000);
+    if (warnings.length) console.warn("docx →  Markdown:", warnings);
+  } catch (e) { toast("Could not open " + f.name + ": " + e.message, 7000); if (!(e instanceof conv.ConvertError)) console.error(e); }
+}
+$("btnOpen").onclick = () => $("fileInput").click();
+$("fileInput").onchange = () => { openFiles($("fileInput").files); $("fileInput").value = ""; };
+let dragDepth = 0;
+document.addEventListener("dragenter", (e) => { if ([...e.dataTransfer.types].includes("Files")) { dragDepth++; $("drop").classList.add("show"); } });
+document.addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; $("drop").classList.remove("show"); } });
+document.addEventListener("dragover", (e) => { if ([...e.dataTransfer.types].includes("Files")) e.preventDefault(); });
+document.addEventListener("drop", (e) => { if (!e.dataTransfer.files.length) return; e.preventDefault(); dragDepth = 0; $("drop").classList.remove("show"); openFiles(e.dataTransfer.files); });
+function saveTab() {
+  const t = tabs[active], text = (merge ? merge.a.state : view.state).doc.toString();
+  let name = t.name; if (!/\.\w{1,6}$/.test(name)) name += { json: ".json", xml: ".xml", html: ".html", csv: ".csv", python: ".py", sql: ".sql" }[resolvedMode(t)] || ".txt";
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" })); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  t.dirty = false; renderTabs();
+}
+$("btnSave").onclick = saveTab;
+
+// ---------------------------------------------------------------- convert (two panes: text as it is → another format)
+// The logic is ./convert.js (pure functions, tested in node by tests/unit/text_editor_convert_cases.js); it and its libraries
+// (./vendor/convert-bundle.js) load only on the first click. Everything runs here in the browser — no text is sent anywhere.
+let conv = null, convLeftView = null, convRightView = null, convScopeText = "", convTimer = 0, convErrPos = null;
+const CONV_LIVE = 2 * 1048576;   // above 2 MB the result is made only when ▶ Convert is pressed
+const convSaved = (() => { try { return JSON.parse(store.get("te_conv_v1") || "{}"); } catch (e) { return {}; } })();
+const convOpts = Object.assign({}, convSaved.opts || {});
+const SEP_IN = [["auto", "auto"], [",", ","], [";", ";"], ["|", "|"], ["tab", "tab"]];
+const IND = [["2", "2 spaces"], ["4", "4 spaces"], ["tab", "tabs"]];
+const CONV_FROM_OPTS = {   // [option key, label, choices | "check" | "text", tooltip]
+  csv: [["csvDelim", "separator", SEP_IN], ["csvHeader", "first row is the header", "check"],
+        ["typed", "numbers / true / false as values", "check", "Off: every cell stays text. On: 42 → 42, true → true (007 and +1 always stay text; digits are kept exactly)"],
+        ["unflatten", "a.b headers → nested", "check", "Columns named address.city / tags.0 become nested objects / lists again"]],
+  tsv: [["csvHeader", "first row is the header", "check"], ["typed", "numbers / true / false as values", "check"], ["unflatten", "a.b headers → nested", "check"]],
+  xml: [["typed", "numbers / true / false as values", "check", "Off: every value stays text"]],
+  md: [["mdBreaks", "single line breaks → new line", "check", "Off (normal Markdown): lines next to each other join into one paragraph. On: every line break is kept"]],
+  text: [["textBreaks", "keep single line breaks", "check", "Off: lines next to each other join into one paragraph; a blank line always starts a new one"]],
+};
+const CONV_TO_OPTS = {
+  csv: [["outDelim", "separator", [[",", ","], [";", ";"], ["|", "|"], ["tab", "tab"]]], ["outHeader", "header row", "check"],
+        ["arrays", "lists", [["json", "as JSON text"], ["join", "joined a; b"], ["index", "one column each"]], "How a list such as tags: [a, b] goes into cells"]],
+  tsv: [["outHeader", "header row", "check"], ["arrays", "lists", [["json", "as JSON text"], ["join", "joined a; b"], ["index", "one column each"]]]],
+  json: [["jsonIndent", "indent", [...IND, ["min", "minified"]]]],
+  xml: [["xmlRoot", "root", "text", "Name of the outer element (used when the data has no single root)"], ["xmlRow", "row", "text", "Name of each list item's element"],
+        ["xmlIndent", "indent", IND]],
+  yaml: [["yamlIndent", "indent", [["2", "2 spaces"], ["4", "4 spaces"]]]],
+  html: [["htmlFull", "full page with styles", "check", "On: a complete .html file (title, readable styles). Off: only the body content, to paste into another page"]],
+  md: [["mdHeading", "headings", [["atx", "# Heading"], ["setext", "underlined"]]], ["mdBullet", "bullets", [["-", "- item"], ["*", "* item"]]]],
+  pdf: [["pdfSize", "page", [["A4", "A4"], ["Letter", "Letter"], ["Legal", "Legal"], ["A5", "A5"]]],
+        ["pdfOrient", "", [["portrait", "portrait"], ["landscape", "landscape"]]],
+        ["pdfMargin", "margin", [["10", "10 mm"], ["15", "15 mm"], ["18", "18 mm"], ["25", "25 mm"]]]],
+};
+CONV_TO_OPTS.docx = CONV_TO_OPTS.pdf;   // the same page size / orientation / margin settings
+// data → a document is a TABLE: the Markdown heading / bullet choices do not apply, the "lists" choice does
+const CONV_ARR = ["arrays", "lists", [["json", "as JSON text"], ["join", "joined a; b"], ["index", "one column each"]], "How a list such as tags: [a, b] goes into cells"];
+const CONV_TABLE_OPTS = { md: [CONV_ARR], text: [CONV_ARR], html: [CONV_ARR, ...CONV_TO_OPTS.html], pdf: [CONV_ARR, ...CONV_TO_OPTS.pdf], docx: [CONV_ARR, ...CONV_TO_OPTS.pdf] };
+let convKind = null, convSource = false;   // what the right side shows: null = text editor, "html" = rendered page (or its source), "pdf" / "docx" = paper preview
+let convLast = null;                        // the last result (for DOCX: its .html is what the Word file is made from)
+const convPaper = () => convKind === "pdf" || convKind === "docx";
+const convFromKind = () => conv.FORMATS[$("convFrom").value].kind;
+function convToFits(to) { return convFromKind() === "data" || conv.FORMATS[to].kind === "doc"; }   // data → anything (a document = a table); a document → documents only
+function convFixTo() {   // grey out targets that do not fit the input; move off one if it is selected
+  for (const o of $("convTo").options) o.disabled = !convToFits(o.value);
+  if (!convToFits($("convTo").value)) {
+    const from = $("convFrom").value;
+    $("convTo").value = convFromKind() === "data" ? (from === "json" ? "csv" : "json") : (from === "html" ? "md" : "html");
+    convLang(convRightView, $("convTo").value); convRenderOpts();
+  }
+}
+function convSave() { store.set("te_conv_v1", JSON.stringify({ opts: convOpts, to: $("convTo").value })); }
+function convOptsHtml(defs) {
+  return (defs || []).map(([k, label, kind, tip]) => {
+    const v = convOpts[k] ?? conv.DEFAULTS[k], t = tip ? ` title="${esc(tip)}"` : "";
+    if (kind === "check") return `<label${t}><input type="checkbox" data-opt="${k}"${v ? " checked" : ""} /> ${esc(label)}</label>`;
+    if (kind === "text") return `<label${t}>${esc(label)} <input type="text" data-opt="${k}" value="${esc(v)}" spellcheck="false" /></label>`;
+    return `<label${t}>${esc(label)} <select class="btn" data-opt="${k}">${kind.map(([val, txt]) => `<option value="${esc(val)}"${String(v) === val ? " selected" : ""}>${esc(txt)}</option>`).join("")}</select></label>`;
+  }).join("");
+}
+function convRenderOpts() {
+  $("convFromOpts").innerHTML = convOptsHtml(CONV_FROM_OPTS[$("convFrom").value]);
+  const to = $("convTo").value, table = convFromKind() === "data" && conv.FORMATS[to].kind === "doc";
+  $("convToOpts").innerHTML = convOptsHtml((table ? CONV_TABLE_OPTS : CONV_TO_OPTS)[to]);
+}
+function convSetDoc(v, text) { v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: text } }); }
+function convEditor(parent, readOnly) {
+  const lc = new Compartment();
+  const v = new EditorView({ parent, state: EditorState.create({ doc: "", extensions: [basicSetup, search({ top: true }), theme, lc.of([]),
+    wrapComp.of(wrapOn ? EditorView.lineWrapping : []), sizeComp.of(fontTheme(fontPx)), EditorState.readOnly.of(readOnly)] }) });
+  v.langComp = lc;
+  return v;
+}
+function convLang(v, fmt) { v.dispatch({ effects: v.langComp.reconfigure(langExt((conv.FORMATS[fmt] || {}).mode)) }); }
+function convShowErr(msg, line, col, soft) {
+  convErrPos = line ? { line, col } : null;
+  $("convErr").textContent = (line ? `Line ${line}${col ? ", column " + col : ""} — ` : "") + msg;
+  $("convErr").className = "show" + (soft ? " soft" : "");
+}
+function convRun() {
+  clearTimeout(convTimer);
+  const from = $("convFrom").value, to = $("convTo").value, t0 = performance.now();
+  convShowExt();
+  $("convErr").className = ""; convErrPos = null;
+  try {
+    const r = conv.convert(convScopeText, from, to, { ...convOpts, title: convBaseName() });
+    convSetDoc(convRightView, r.text); convLast = r;
+    convKind = r.preview || null; convShowRight();
+    const ms = Math.round(performance.now() - t0);
+    $("convInfo").textContent = [r.info, fmtBytes(new Blob([r.text]).size), ms + " ms"].filter(Boolean).join(" · ");
+  } catch (e) {
+    convSetDoc(convRightView, ""); convLast = null;
+    convKind = null; convShowRight();
+    $("convInfo").textContent = "";
+    if (e instanceof conv.ConvertError) convShowErr(e.message, e.line, e.col, /not available yet|cannot be turned into data/.test(e.message));
+    else { convShowErr("Could not convert: " + e.message); console.error(e); }
+  }
+}
+function convShowRight() {   // text editor, or the rendered page / print preview, and the buttons that fit
+  const showFrame = convPaper() || (convKind === "html" && !convSource);
+  $("convRight").parentElement.classList.toggle("previewing", showFrame);
+  $("convPreview").classList.toggle("pdf", convPaper());
+  $("convViewBtn").style.display = convKind === "html" ? "inline-block" : "none";
+  $("convViewBtn").innerHTML = convSource ? "👁 Rendered" : "&lt;/&gt; Source";
+  const pdf = convKind === "pdf", word = convKind === "docx";
+  $("convDown").textContent = pdf ? "🖨 Save as PDF…" : word ? "⬇ Download .docx" : "⬇ Download";
+  $("convDown").title = pdf ? "Opens the print window: choose “Save as PDF” as the printer" : word ? "Makes the Word file from this preview and downloads it"
+    : "Download the result (your edits on the right included)";
+  $("convCopy").disabled = $("convTab").disabled = pdf || word;
+  if (showFrame) {
+    const text = convRightView.state.doc.toString();
+    $("convFrame").srcdoc = pdf || word || /<!doctype html|<html[\s>]|<body[\s>]/i.test(text.slice(0, 2000)) ? text
+      : `<!DOCTYPE html><meta charset="UTF-8"><style>${conv.DOC_CSS} body { max-width: 860px; margin: 2em auto; padding: 0 1.2em; }</style>` + text;
+  } else $("convFrame").srcdoc = "";
+}
+function convSoon() {
+  if (convScopeText.length > CONV_LIVE) { $("convInfo").textContent = `Big text (${fmtBytes(convScopeText.length)}) — press ▶ Convert`; return; }
+  clearTimeout(convTimer); convTimer = setTimeout(convRun, 300);
+}
+async function loadConv() {   // convert.js + its libraries, fetched on first use (Convert, or opening a .docx)
+  if (conv) return true;
+  toast("Loading the converter…", 8000);
+  try { conv = await import("./convert.js?v=3"); }
+  catch (e) { toast("The converter could not load: " + e.message, 6000); return false; }
+  $("toast").classList.remove("show");
+  return true;
+}
+async function openConvert() {
+  if (merge) { toast("Close the compare view first."); return; }
+  if (!conv) {
+    if (!await loadConv()) return;
+    const opt = (fmts) => fmts.map((f) => `<option value="${f}">${esc(conv.FORMATS[f].label)}</option>`).join("");
+    const all = Object.keys(conv.FORMATS), of = (kind) => all.filter((f) => conv.FORMATS[f].kind === kind);
+    $("convFrom").innerHTML = `<optgroup label="Data">${opt(of("data"))}</optgroup><optgroup label="Documents">${opt(of("doc").filter((f) => !conv.FORMATS[f].outputOnly))}</optgroup>`;
+    $("convTo").innerHTML = `<optgroup label="Data">${opt(of("data"))}</optgroup><optgroup label="Documents">${opt(of("doc"))}</optgroup>`;
+    convLeftView = convEditor($("convLeft"), true);
+    convRightView = convEditor($("convRight"), false);
+  }
+  const sel = view.state.selection.main;
+  convScopeText = sel.empty ? view.state.doc.toString() : view.state.sliceDoc(sel.from, sel.to);
+  $("convScope").textContent = (sel.empty ? "whole text" : "selection only") + " · " + fmtBytes(new Blob([convScopeText]).size);
+  const from = conv.detectFormat(convScopeText);
+  $("convFrom").value = from;
+  const fromKind = conv.FORMATS[from].kind;
+  let to = convSaved.to && conv.FORMATS[convSaved.to] && (fromKind === "data" || conv.FORMATS[convSaved.to].kind === "doc") ? convSaved.to : fromKind === "data" ? "json" : "html";
+  if (to === from) to = from === "json" ? "csv" : from === "html" ? "md" : fromKind === "data" ? "json" : "html";   // same format is allowed, but not a useful first guess
+  $("convTo").value = to; convSource = false;
+  $("convName").value = convTabName(); convShowExt();
+  convFixTo();
+  convSetDoc(convLeftView, convScopeText); convLang(convLeftView, from); convLang(convRightView, to);
+  convSetDoc(convRightView, ""); $("convErr").className = ""; $("convInfo").textContent = "";
+  convRenderOpts();
+  const big = convScopeText.length > CONV_LIVE;
+  $("convRun").style.display = big ? "" : "none";
+  $("convDlg").classList.add("show"); document.body.classList.add("converting");
+  if (big) convSoon(); else convRun();
+  $("convTo").focus();
+}
+function closeConvert() { $("convDlg").classList.remove("show"); document.body.classList.remove("converting"); clearTimeout(convTimer); view.focus(); }
+function convTabName() { return tabs[active].name.replace(/ \(too big to keep\)$/, "").replace(/\.\w{1,6}$/, "") || "converted"; }
+// the name box: what the person typed, minus characters no file system accepts; the To format's extension is added unless typed
+function convTyped() { return $("convName").value.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, "_").replace(/^[\s.]+|[\s.]+$/g, ""); }
+function convFileName() {
+  const ext = "." + conv.FORMATS[$("convTo").value].ext, n = convTyped() || convTabName();
+  return n.toLowerCase().endsWith(ext) ? n : n + ext;
+}
+function convBaseName() { return convFileName().replace(/\.[^.]+$/, ""); }   // the document title (PDF / HTML <title>, Word title)
+function convShowExt() { const ext = "." + conv.FORMATS[$("convTo").value].ext; $("convExt").textContent = convTyped().toLowerCase().endsWith(ext) ? "" : ext; }
+$("btnConvert").onclick = openConvert;
+$("convX").onclick = closeConvert;
+$("convDlg").addEventListener("mousedown", (e) => { if (e.target === $("convDlg")) closeConvert(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("convDlg").classList.contains("show") && !e.defaultPrevented) { e.preventDefault(); closeConvert(); } });
+$("convFrom").onchange = () => { convLang(convLeftView, $("convFrom").value); convFixTo(); convRenderOpts(); convLang(convRightView, $("convTo").value); convSoon(); };
+$("convFrame").onload = () => {   // PDF preview: shrink the paper sheet to fit the pane — screen only, the printed size stays exact
+  if (!convPaper()) return;
+  const f = $("convFrame"), doc = f.contentDocument; if (!doc || !doc.body) return;
+  const w = doc.body.offsetWidth, avail = f.clientWidth - 28;
+  if (w > avail && avail > 100) { const st = doc.createElement("style"); st.media = "screen"; st.textContent = `html { zoom: ${(avail / w).toFixed(3)}; }`; doc.head.appendChild(st); }
+};
+$("convViewBtn").onclick = () => { convSource = !convSource; convShowRight(); if (convSource) convRightView.focus(); };
+$("convTo").onchange = () => { convLang(convRightView, $("convTo").value); convRenderOpts(); convSave(); convShowExt(); convSoon(); };
+$("convName").addEventListener("input", () => { convShowExt(); if (convPaper() || convKind === "html") convSoon(); });   // the title inside HTML / PDF follows the name
+$("convName").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("convDown").click(); } });
+const convOptChange = (e) => {
+  const el = e.target, k = el.dataset && el.dataset.opt; if (!k) return;
+  convOpts[k] = el.type === "checkbox" ? el.checked : el.value;
+  convSave(); convSoon();
+};
+for (const id of ["convFromOpts", "convToOpts"]) { $(id).addEventListener("change", convOptChange); $(id).addEventListener("input", (e) => { if (e.target.type === "text") convOptChange(e); }); }
+$("convRun").onclick = convRun;
+$("convErr").onclick = () => {   // show where the problem is in the left pane
+  if (!convErrPos) return;
+  const doc = convLeftView.state.doc, ln = doc.line(Math.min(Math.max(convErrPos.line, 1), doc.lines));
+  const pos = Math.min(ln.from + Math.max(convErrPos.col - 1, 0), ln.to);
+  convLeftView.dispatch({ selection: { anchor: ln.from, head: ln.to }, effects: EditorView.scrollIntoView(pos, { y: "center" }) });
+  convLeftView.focus();
+};
+$("convCopy").onclick = async () => {
+  const text = convRightView.state.doc.toString(); if (!text) { toast("Nothing to copy."); return; }
+  try { await navigator.clipboard.writeText(text); toast("Copied."); } catch (e) { toast("The browser did not allow copying — select the text and press Ctrl+C."); }
+};
+$("convDown").onclick = async () => {
+  const text = convRightView.state.doc.toString(); if (!text) { toast("Nothing to download."); return; }
+  if (convKind === "docx") {   // the Word file is made here, in the browser, from the same HTML the preview shows
+    const btn = $("convDown"); btn.disabled = true; toast("Making the Word file…", 8000);
+    try {
+      const blob = await conv.htmlToDocx(convLast.html, { ...convOpts, title: convBaseName() });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob); a.download = convFileName(); a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+      toast(`Downloaded ${a.download} (${fmtBytes(blob.size)})`);
+    } catch (e) { toast("Could not make the Word file: " + e.message, 6000); console.error(e); }
+    finally { btn.disabled = false; }
+    return;
+  }
+  if (convKind === "pdf") {   // the browser's own print → "Save as PDF": real text, exact layout, nothing leaves this computer
+    try { $("convFrame").contentWindow.focus(); $("convFrame").contentWindow.print(); toast("In the print window choose “Save as PDF” as the printer.", 5000); }
+    catch (e) { toast("The browser would not open the print window: " + e.message, 6000); }
+    return;
+  }
+  const type = { csv: "text/csv", tsv: "text/tab-separated-values", json: "application/json", jsonl: "application/x-ndjson", xml: "application/xml", yaml: "application/yaml",
+                 html: "text/html", md: "text/markdown", text: "text/plain" }[$("convTo").value] || "text/plain";
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type: type + ";charset=utf-8" })); a.download = convFileName(); a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  toast("Downloaded " + a.download);
+};
+$("convTab").onclick = () => {
+  const text = convRightView.state.doc.toString(); if (!text || convPaper()) { toast("Nothing to open."); return; }
+  const mode = conv.FORMATS[$("convTo").value].mode, name = convFileName();
+  closeConvert();
+  addTab(name, text, mode === "plain" ? "auto" : mode);
+  persistSoon(); toast("Opened in a new tab: " + name);
+};
+
+// ---------------------------------------------------------------- compare (split view, differences highlighted)
+let cmpRight = -1;
+const cmpOpts = () => ({ ignoreWs: $("cmpWs").checked, ignoreCase: $("cmpCase").checked });
+const cmpRefine = (a, b) => presentableDiff(a, b, { scanLimit: 500 });   // characters inside one changed block (small, bounded)
+function openCompare() {
+  if (previewing()) togglePreview();
+  if (tabs.length < 2) addTab("right side", "", "auto", true);   // nothing to compare with yet: an empty tab to paste into
+  if (view && tabs[active]) tabs[active].state = view.state;
+  $("cmpLeft").textContent = tabs[active].name;
+  const others = tabs.map((t, i) => i).filter((i) => i !== active);
+  if (!others.includes(cmpRight)) cmpRight = others[others.length - 1];
+  $("cmpRight").innerHTML = others.map((i) => `<option value="${i}">${esc(tabs[i].name)}</option>`).join("");
+  $("cmpRight").value = String(cmpRight);
+  buildMerge();
+  $("compareBar").classList.add("show"); $("main").classList.add("comparing"); $("btnCompare").classList.add("on");
+}
+function mergeExt(t) { return [basicSetup, search({ top: true }), theme, langExt(resolvedMode(t)), wrapComp.of(wrapOn ? EditorView.lineWrapping : []), sizeComp.of(fontTheme(fontPx))]; }
+function buildMerge() {
+  if (merge) { syncBack(); merge.destroy(); merge = null; }
+  const L = tabs[active], R = tabs[cmpRight];
+  merge = new MergeView({
+    a: { doc: L.state.doc, extensions: mergeExt(L) }, b: { doc: R.state.doc, extensions: mergeExt(R) },
+    parent: $("merge"), highlightChanges: true, gutter: true,
+    collapseUnchanged: $("cmpCollapse").checked ? { margin: 3, minSize: 6 } : undefined,
+    // our line diff (ui/linediff.js): lines first, characters only inside changed lines — exact and quick on big, messy texts
+    // (MergeView's own character diff turned 4 edits in 50k lines into one whole-file change, or ran for minutes)
+    // (MergeView needs its own Change objects back, not plain {fromA, toA, fromB, toB})
+    diffConfig: { override: (a, b) => lineDiff(a, b, cmpOpts(), cmpRefine).map((c) => new Change(c.fromA, c.toA, c.fromB, c.toB)) },
+  });
+  const n = getChunks(merge.b.state)?.chunks.length ?? 0, o = cmpOpts();
+  const ign = [o.ignoreWs && "spaces", o.ignoreCase && "case"].filter(Boolean).join(" + ");
+  $("cmpInfo").textContent = (n ? `${n.toLocaleString()} difference(s)` : ign ? "same" : "identical") + (ign ? ` (${ign} ignored)` : "");
+}
+function syncBack() {  // edits made in the split view go back into their tabs
+  if (!merge) return;
+  for (const [ed, i] of [[merge.a, active], [merge.b, cmpRight]]) {
+    const t = tabs[i]; if (!t) continue;
+    if (ed.state.doc.toString() !== t.state.doc.toString()) {
+      t.state = t.state.update({ changes: { from: 0, to: t.state.doc.length, insert: ed.state.doc } }).state; t.dirty = true;
+    }
+  }
+}
+function closeCompare() {
+  syncBack(); merge.destroy(); merge = null;
+  $("compareBar").classList.remove("show"); $("main").classList.remove("comparing"); $("btnCompare").classList.remove("on");
+  view.setState(tabs[active].state); renderTabs(); updateStatus(); persistSoon();
+}
+$("btnCompare").onclick = () => merge ? closeCompare() : openCompare();
+$("cmpClose").onclick = closeCompare;
+$("cmpRight").onchange = () => { syncBack(); cmpRight = +$("cmpRight").value; buildMerge(); };
+$("cmpCollapse").onchange = () => buildMerge();
+$("cmpWs").onchange = $("cmpCase").onchange = () => buildMerge();
+// "As data": both sides read as data (any format convert.js reads), keys sorted, as formatted JSON in two new tabs, compared.
+// The original tabs are not touched. Numbers keep their exact digits (1.10 and 1.1 stay different; 20-digit ids stay exact).
+$("cmpData").onclick = async () => {
+  if (!await loadConv()) return;
+  syncBack();
+  const L = tabs[active], R = tabs[cmpRight], out = [];
+  for (const t of [L, R]) {
+    const text = t.state.doc.toString(), f = conv.detectFormat(text);
+    if (conv.FORMATS[f].kind !== "data") { toast(`“${t.name}” does not look like data (it looks like ${conv.FORMATS[f].label}).`, 6000); return; }
+    try { out.push(conv.canonicalData(text, f)); }
+    catch (e) { toast(`“${t.name}” (${conv.FORMATS[f].label}): ` + (e.line ? `line ${e.line} — ` : "") + e.message, 7000); return; }
+  }
+  closeCompare();
+  const base = (t) => t.name.replace(/\.\w{1,6}$/, "") + " (as data).json";
+  const a = addTab(base(L), out[0], "json", true), b = addTab(base(R), out[1], "json", true);
+  switchTab(tabs.indexOf(a)); cmpRight = tabs.indexOf(b);
+  openCompare(); persistSoon();
+};
+$("cmpSwap").onclick = () => { syncBack(); const l = active; active = cmpRight; cmpRight = l; $("cmpLeft").textContent = tabs[active].name;
+  merge.destroy(); merge = null; openCompare(); renderTabs(); };
+$("cmpNext").onclick = () => { goToNextChunk(merge.b); merge.b.focus(); };
+$("cmpPrev").onclick = () => { goToPreviousChunk(merge.b); merge.b.focus(); };
+
+// ---------------------------------------------------------------- keep the tabs between visits (this browser only)
+const KEEP_LIMIT = 4 * 1048576;
+let persistTimer;
+function persistSoon() { clearTimeout(persistTimer); persistTimer = setTimeout(persist, 1200); }
+function persist() {
+  if (view && tabs[active] && !merge) tabs[active].state = view.state;
+  let budget = KEEP_LIMIT;
+  const saved = tabs.map((t) => {
+    const text = t.state.doc.toString(), keep = text.length <= budget; if (keep) budget -= text.length;
+    return { name: t.name, mode: t.mode, text: keep ? text : "", dropped: !keep };
+  });
+  store.set("te_tabs_v1", JSON.stringify({ tabs: saved, active }));
+}
+window.addEventListener("beforeunload", persist);
+
+// ---------------------------------------------------------------- start
+window.textEditor = { get view() { return view; }, get tabs() { return tabs; },   // for tests / the console
+                      get convResult() { return convRightView ? convRightView.state.doc.toString() : null; },
+                      get convKind() { return convKind; },
+                      get merge() { return merge; },
+                      get cmpChunks() { const c = merge && getChunks(merge.b.state); return c ? c.chunks.map((k) => [k.fromA, k.toA, k.fromB, k.toB]) : null; } };
+try {
+  view = new EditorView({ parent: $("editor"), state: makeState("", "plain") });
+  let restored = null;
+  try { restored = JSON.parse(store.get("te_tabs_v1") || "null"); } catch (e) { restored = null; }
+  if (restored && restored.tabs && restored.tabs.length) {
+    restored.tabs.forEach((s) => {
+      const t = addTab(s.name, s.text, s.mode); t.dirty = false;
+      if (s.dropped && !t.name.endsWith("(too big to keep)")) t.name += " (too big to keep)";
+    });
+    switchTab(Math.min(restored.active || 0, tabs.length - 1));
+  } else {
+    addTab("untitled", "");
+    tabs[0].dirty = false;
+  }
+  renderTabs();
+} catch (e) {
+  $("fatal").style.display = "block"; $("fatal").textContent = "The editor could not start: " + e.message;
+  throw e;
+}
+</script>
+</body>
+</html>
