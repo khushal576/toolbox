@@ -83,7 +83,7 @@ if [ "$need" = 1 ]; then
   rm -rf wheelhouse.new
   docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -e PIP_DISABLE_PIP_VERSION_CHECK=1 \
     -v "$PWD":/src -w /src "$PY_IMAGE" \
-    pip wheel --prefer-binary -r requirements.txt -w wheelhouse.new --timeout 120 --retries 15 >/dev/null \
+    pip wheel --prefer-binary --progress-bar off -r requirements.txt -w wheelhouse.new --timeout 120 --retries 15 \
     || die "Downloading the Python packages failed (internet connection?). Run ./start.sh again — it starts over safely."
   rm -rf wheelhouse
   mv wheelhouse.new wheelhouse

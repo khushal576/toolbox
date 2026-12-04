@@ -113,7 +113,7 @@ if "%NEED%"=="1" (
   echo.
   echo ==^> Downloading Python packages into wheelhouse\ ^(first time: a few minutes^)
   if exist wheelhouse.new rmdir /s /q wheelhouse.new
-  docker run --rm -e PIP_DISABLE_PIP_VERSION_CHECK=1 -v "%CD%":/src -w /src %PY_IMAGE% pip wheel --prefer-binary -r requirements.txt -w wheelhouse.new --timeout 120 --retries 15 >nul
+  docker run --rm -e PIP_DISABLE_PIP_VERSION_CHECK=1 -v "%CD%":/src -w /src %PY_IMAGE% pip wheel --prefer-binary --progress-bar off -r requirements.txt -w wheelhouse.new --timeout 120 --retries 15
   if errorlevel 1 (
     echo ERROR: Downloading the Python packages failed ^(internet connection?^). Run start.bat again - it starts over safely.
     exit /b 1

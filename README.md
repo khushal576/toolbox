@@ -12,16 +12,16 @@ computer with Docker: nothing is sent to anyone.
 ## Quick start
 
 **You need:** [Docker](https://docs.docker.com/get-docker/) with Compose (Docker Desktop on Windows/macOS, Docker Engine + the
-Compose plugin on Linux), an internet connection for the first build, and about __DISK__ of free disk space.
+Compose plugin on Linux), an internet connection for the first build, and about **12 GB** of free disk space (images ~5 GB, build cache ~4.5 GB, packages ~170 MB).
 
 ```bash
-git clone https://github.com/<your-account>/toolbox.git
+git clone https://github.com/khushal576/toolbox.git
 cd toolbox
 ./start.sh          # Linux / macOS
 start.bat           # Windows (double-click it, or run it in a terminal)
 ```
 
-Then open **http://localhost:8000**. The first run takes a while (it downloads and builds everything, __FIRSTRUN__ here);
+Then open **http://localhost:8000**. The first run takes a while (it downloads and builds everything: about 20 minutes on a home connection);
 later runs take seconds.
 
 What the start script does, step by step (it is safe to run again at any time):
