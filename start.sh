@@ -67,7 +67,7 @@ fi
 
 # --- 3. Folders the containers mount -------------------------------------------------------------------------
 DATA_DIR="$(env_get TOOLBOX_DATA_DIR)"; DATA_DIR="${DATA_DIR:-~/toolbox-data}"; DATA_DIR="${DATA_DIR/#\~/$HOME}"
-mkdir -p "$DATA_DIR" models plugins certs
+mkdir -p "$DATA_DIR" models plugins certs sql-practice-content
 
 # --- 4. Python packages (wheelhouse/): the image build installs only from here ------------------------------
 need=0

@@ -1,0 +1,18 @@
+# Plugin manifest — spec: docs/architecture/plugin-manifest.md
+schema_version: 1
+name: sql-practice
+title: "SQL Practice"
+description: "LeetCode-style SQL practice: read a question, write a query in a SQL Studio-style editor, check it against the reference answer with DataDiff"
+icon: "🏋️"
+category: tool
+kind: python
+entry: sql_practice.server:app
+runtime: data         # light = no heavy libraries; data = pandas / DuckDB / DB drivers (see requirements/<runtime>.txt)
+tier: 2                           # 1 = runs in the browser only · 2 light Python · 3 data-heavy · 4 special image
+state: [durable]                    # the `practice` database in Toolbox's Postgres (datasets now, your progress later)
+depends_on: []
+requires: []
+order: 95
+enabled_by_default: true
+vault: {read: [postgres_connection], write: [postgres_connection]}   # only to keep its own entry "Practice database (built-in)" (provision._ensure_vault_connection)
+

@@ -41,6 +41,7 @@ map, because it actively misleads. If a file's job changes, update its row in th
 | Key Store | `/tools/key-store/` | [`key-store/KNOWLEDGE_MAP.md`](key-store/KNOWLEDGE_MAP.md) | [`key-store/CLAUDE.md`](key-store/CLAUDE.md) |
 | Drop Rooms | `/tools/drop-rooms/` | [`drop-rooms/KNOWLEDGE_MAP.md`](drop-rooms/KNOWLEDGE_MAP.md) | [`drop-rooms/CLAUDE.md`](drop-rooms/CLAUDE.md) |
 | Work Notes | `/tools/work-notes/` | [`work-notes/KNOWLEDGE_MAP.md`](work-notes/KNOWLEDGE_MAP.md) | [`work-notes/CLAUDE.md`](work-notes/CLAUDE.md) |
+| SQL Practice | `/tools/sql-practice/` | [`sql-practice/KNOWLEDGE_MAP.md`](sql-practice/KNOWLEDGE_MAP.md) | [`sql-practice/CLAUDE.md`](sql-practice/CLAUDE.md) |
 | *Add-on packs* (optional tools outside this repo) | — | a folder named by `TOOLBOX_EXTRA_PLUGIN_DIRS`, wired in by a local `docker-compose.override.yml` | `core_plugins/loader.py` `plugin_dirs` |
 
 Not tools: `mcp_server/` (stdio MCP server for AI clients — [`mcp_server/KNOWLEDGE_MAP.md`](mcp_server/KNOWLEDGE_MAP.md), [`mcp_server/CLAUDE.md`](mcp_server/CLAUDE.md), design `docs/architecture/ADR-MCP.md`), `orchestrator/` (headless CLI — `orchestrator/CLAUDE.md`), `core/` (shared libraries — see the repo-wide section below and

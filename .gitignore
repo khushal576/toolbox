@@ -67,6 +67,7 @@ docker-compose.override.yml
 wheelhouse.new/
 wheelhouse.zip
 toolbox-data/
+sql-practice-content/
 
 # local runtime data of a non-Docker run (an empty test Vault was once committed here by mistake)
 data/vault/

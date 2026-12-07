@@ -95,7 +95,7 @@ set "DATA_DIR=./toolbox-data"
 for /f "tokens=1,* delims==" %%A in ('findstr /b /c:"TOOLBOX_DATA_DIR=" .env') do set "DATA_DIR=%%B"
 set "DATA_DIR=%DATA_DIR:/=\%"
 if not exist "%DATA_DIR%" mkdir "%DATA_DIR%"
-for %%D in (models plugins certs) do if not exist "%%D" mkdir "%%D"
+for %%D in (models plugins certs sql-practice-content) do if not exist "%%D" mkdir "%%D"
 
 rem --- 4. Python packages (wheelhouse\): the image build installs only from here --
 set "NEED=0"

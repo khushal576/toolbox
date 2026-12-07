@@ -175,6 +175,9 @@ services:
       - ${TOOLBOX_DATA_DIR:-~/toolbox-data}:/data:ro
       # optional extra CA roots for a TLS-inspecting proxy (Zscaler …) — certs/README.md; used by the SharePoint tool
       - ./certs:/certs:ro
+      # SQL Practice content (datasets + questions), READ-ONLY: the practice/ folder of https://github.com/khushal576/learn-sql
+      # (set TOOLBOX_PRACTICE_DIR in .env; the default is an empty folder start.sh makes). Edit on the host, then press Set up in the tool.
+      - ${TOOLBOX_PRACTICE_DIR:-./sql-practice-content}:/practice:ro
 
   # On-demand (roadmap C3): pgtools, ssh and latex hold only tier-4 tools, so the gateway starts them on first use
   # and stops them after scaling.idle_timeout_s. Limits = the sum of their plugins' manifest `resources`

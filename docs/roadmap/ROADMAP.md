@@ -703,6 +703,11 @@ owner approval before H1).** All the ADR-MCP safety rules stay as they are; the 
 
 ## Handoff log
 
+- 2026-12-07 – **SQL Practice back in Toolbox (owner request):** `sql-practice/` (Dockerfile COPYs + `sql_practice/__init__`, smoke `API_CHECKS`,
+  `tests/smoke/test_sql_practice.py`, `tests/unit/test_sql_practice_revisit.py`). Its content stays in the public learn-sql repo, mounted read-only
+  from `TOOLBOX_PRACTICE_DIR` (default: an empty git-ignored `./sql-practice-content` that `start.sh`/`start.bat` create, so a fresh install never
+  creates folders outside the repo); without content the tool explains how to get it and the content smoke tests skip. The Vault entry
+  "Practice database (built-in)" stays owned by the tool (`provision._ensure_vault_connection`). No other learning tool returns.
 - 2026-12-04 – **Learning tools split out (owner request: open-source Toolbox with real tools only; NOT committed):** the 9 `category: learn` /
   practice tools moved to a private add-on pack outside this repo. New `core_plugins.plugin_dirs` / `discover_installed`: add-on folders from
   `TOOLBOX_EXTRA_PLUGIN_DIRS` (same rules as `plugins/`), used by main.py, the MCP registry/guide and Vault scopes; a pack is wired in by a git-ignored

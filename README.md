@@ -63,6 +63,7 @@ server use connections saved once in the **Vault**, so you never retype credenti
 | 🔄 | **Data Syncer** | Copy or upsert whole tables between databases in resumable chunks; stop and continue any time |
 | 🧬 | **Schema Copy** | Copy a Postgres database's full structure (no rows) into a new empty database, with a verification report |
 | 💾 | **Data Dumper** | Make downloadable Postgres dumps and restore all or part of one (schemas, tables, single objects) in one transaction |
+| 🏋️ | **SQL Practice** | Interview-style SQL questions with a Check button against the reference answer, mock interviews, a revisit queue. Questions come from [learn-sql](https://github.com/khushal576/learn-sql) ([setup](docs/runbook.md)) |
 
 ### Text, files and documents
 | | Tool | In short |

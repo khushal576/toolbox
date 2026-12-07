@@ -196,9 +196,10 @@ identical; a secret decrypted with the restored key).
 | `TOOLBOX_WORKER_SCALING` | `1:3` | Min:max background-job workers |
 | `TOOLBOX_IDLE_TIMEOUT_S` | (manifests: 900) | Minutes-unused before LaTeX/SSH/pgtools/Notebook sleep, in seconds (overrides Notebook's own 30 min too) |
 | `TOOLBOX_TRUSTED_PLUGINS` | 0 (off) | Allow your own **Python** plugins in `plugins/` (`1` = on). They are trusted code with full access (database, secrets) — see `plugins/README.md` before turning it on. |
-| `TOOLBOX_EXTRA_PLUGIN_DIRS` | (empty) | More add-on folders besides `plugins/`, separated by `:` (paths inside the containers). Same rules as `plugins/`. Used by the optional learning pack (section "Learning tools"). |
+| `TOOLBOX_EXTRA_PLUGIN_DIRS` | (empty) | More add-on folders besides `plugins/`, separated by `:` (paths inside the containers). Same rules as `plugins/`. Used by add-on packs (section "Add-on packs"). |
 | `TOOLBOX_SLOW_MS` | 2000 | When a request counts as "slow" on the Status page |
 | `TOOLBOX_DATA_DIR` | `~/toolbox-data` | The folder Vault Data → Load files can read from (shared read-only) |
+| `TOOLBOX_PRACTICE_DIR` | `./sql-practice-content` (empty) | SQL Practice's questions and datasets: the `practice/` folder of learn-sql (section "SQL Practice"), read-only |
 | `TOOLBOX_DATABASE_URL` | bundled Postgres | Use your own Postgres instead (a dedicated `toolbox` database) |
 | `TOOLBOX_DB_PASSWORD`, `TOOLBOX_S3_ACCESS_KEY`, `TOOLBOX_S3_SECRET_KEY` | local-only defaults | Passwords of the bundled services |
 | `TOOLBOX_VAULT_KEY` | (moved here in B7) | The Vault key — **back it up, never change it** while secrets exist |
@@ -290,6 +291,16 @@ Check / stop / remove: `python3 ai-bridge/install.py status` · `systemctl --use
 **Chats are kept** on your computer (`~/.config/toolbox-helper/chats.db`), so after a reload — or in another browser — the panel shows your last chat again (🕘 lists the earlier ones; scroll up for older messages). The ✕ next to a chat removes it from the list only. **Each tool has its own policy** (⚙️ → pick the tool at the top; it opens on the tool you are in). Under every answer there are 👍 / 👎: a 👎 with a short note ("do not paste rows") is kept, and in ⚙️ you see those notes for that tool with **Make it a rule** — so the helper improves from your own review, tool by tool, and you can see 👍/👎 counts over time. **DataFrame Studio** is always "give me the command": Claude sees your current columns and the steps you already added, so it writes only the next step (paste it as a new Custom Python step). **Mode** in other tools: the pill above the box switches between **⌨️ Give me the command** (default: Claude gives code to copy and run yourself — fastest, nothing is run) and **⚡ Run it** (Claude does it with Toolbox's tools). **Policy:** the ⚙️ button opens a plain-text policy (how short to answer, whether to show data, habits…) — edit it and press Save; it applies from your next question (file: `~/.config/toolbox-helper/policy.md`). It can change style, never the safety rules (approvals, PIN, read-only).
 After Claude **saves** something (a table, rows), the tool you are looking at reloads by itself so you can check it; a plain preview or question changes nothing on screen.
 Usage counts against your Pro limits (shared with claude.ai and VS Code). Keep Toolbox on localhost — anyone who can open it could spend your quota.
+
+## SQL Practice: interview-style SQL questions
+
+**🏋️ SQL Practice** gives you a question, an editor and a **Check** button that compares your result with the reference answer.
+Your queries run on a separate `practice` database with a read-only login, so they can never touch Toolbox's own data.
+- **Get the questions (once):** they live in a separate repo. Next to the `toolbox` folder run
+  `git clone https://github.com/khushal576/learn-sql.git`, add `TOOLBOX_PRACTICE_DIR=../learn-sql/practice` to `.env`, then `./start.sh`.
+  Open SQL Practice: the first visit loads the datasets (a few seconds). Without the folder the tool says "No practice content yet".
+- **Update the questions:** `git pull` inside `learn-sql`, then press **Set up** in the tool (only changed datasets are reloaded).
+- Your progress (solved, revisit queue, mock interview results) is kept in Toolbox's database and included in backups.
 
 ## Key Store: passwords and keys in one place (roadmap KS1–KS2)
 

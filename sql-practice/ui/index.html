@@ -1,0 +1,770 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>SQL Practice</title>
+<script>
+// Diagnostic banner (same idea as SQL Studio): a script error shows on screen instead of buttons silently doing nothing.
+(function () {
+  function show(msg) {
+    var b = document.getElementById("__pageErr");
+    if (!b) {
+      b = document.createElement("div"); b.id = "__pageErr";
+      b.style.cssText = "position:fixed;left:0;right:0;top:0;z-index:99999;background:#b91c1c;color:#fff;font:13px/1.4 system-ui,sans-serif;padding:8px 14px;white-space:pre-wrap;";
+      (document.body || document.documentElement).appendChild(b);
+    }
+    b.textContent = "Page problem: " + msg + "  (press Ctrl+Shift+R; if it stays, send this text)";
+  }
+  window.__showPageError = show;
+  window.addEventListener("error", function (e) { show((e.message || "script error") + (e.filename ? " @ " + e.filename.split("/").slice(-2).join("/") + ":" + e.lineno : "")); });
+  window.addEventListener("unhandledrejection", function (e) { show("unhandled: " + (e.reason && e.reason.message || e.reason)); });
+})();
+</script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  /* the six canonical colours — copied verbatim from theme-tokens.css (never linked) */
+  :root {
+    --bg: #f4f6fb; --surface: #ffffff; --border: #dde1ef;
+    --text: #1c2035; --muted: #6b7180; --accent: #4f5ef0;
+    --ok-text: #15803d; --err-text: #b91c1c; --warn-text: #b45309;
+  }
+  body { font-family: 'Segoe UI', system-ui, sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; padding: 16px 20px 40px; }
+  .top { max-width: 1500px; margin: 0 auto 12px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  h1 { font-size: 1.35rem; font-weight: 700; letter-spacing: -0.5px; }
+  h1 span { color: var(--accent); }
+  .pill { font-size: 0.74rem; font-weight: 600; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--muted); }
+  .pill.ok { color: var(--ok-text); border-color: rgba(21,128,61,.35); }
+  .pill.bad { color: var(--err-text); border-color: rgba(185,28,28,.35); }
+  .spacer { flex: 1; }
+  button { font: inherit; font-size: 0.85rem; font-weight: 600; padding: 6px 14px; border-radius: 8px; border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; }
+  button.secondary { background: var(--surface); color: var(--accent); }
+  button.secondary:hover { background: var(--bg); }
+  button:disabled { opacity: .5; cursor: default; }
+  button.secondary.on { background: var(--accent); color: #fff; }
+  .link { background: none; border: none; color: var(--accent); padding: 0; font-size: 0.8rem; cursor: pointer; font-weight: 600; text-decoration: none; }
+
+  /* Schema panel — sits ABOVE the main screen */
+  /* Floats OVER the page (position: fixed) — opening it never moves or re-renders the question/editor underneath. */
+  #schemaPanel { position: fixed; z-index: 100; top: 58px; left: 20px; right: 20px; max-width: 1500px; margin: 0 auto; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; display: none; box-shadow: 0 18px 50px rgba(28,32,53,.28); }
+  #schemaPanel.open { display: block; }
+  .sp-head { display: flex; align-items: center; gap: 10px; padding: 8px 14px; border-bottom: 1px solid var(--border); font-size: 0.85rem; }
+  .sp-head b { font-weight: 700; }
+  #schemaFrame { width: 100%; height: min(520px, calc(100vh - 150px)); border: 0; display: block; background: #fff; }
+  #schemaNative { padding: 24px 14px; display: block; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; max-height: 480px; overflow: auto; }
+  .tbl { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; font-size: 0.8rem; }
+  .tbl h4 { background: var(--bg); padding: 5px 10px; font-size: 0.82rem; }
+  .tbl div { display: flex; justify-content: space-between; gap: 8px; padding: 2px 10px; border-top: 1px solid var(--border); }
+  .tbl div span:last-child { color: var(--muted); font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.74rem; text-align: right; }
+
+  .main { max-width: 1500px; margin: 0 auto; display: grid; grid-template-columns: 310px 1fr; gap: 14px; align-items: start; }
+  @media (max-width: 900px) { .main { grid-template-columns: 1fr; } }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; }
+  .side input, .side select { font: inherit; font-size: 0.85rem; padding: 6px 9px; border: 1px solid var(--border); border-radius: 8px; width: 100%; background: var(--surface); color: var(--text); }
+  .filters { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 6px 0 8px; }
+  #qlist { max-height: 72vh; overflow: auto; margin: 0 -6px; }
+  .qi { display: block; width: 100%; text-align: left; background: none; border: 0; border-radius: 8px; padding: 7px 8px; color: var(--text); font-weight: 500; font-size: 0.84rem; cursor: pointer; }
+  .qi:hover { background: var(--bg); }
+  .qi.sel { background: rgba(79,94,240,.10); }
+  .qi small { display: block; color: var(--muted); font-size: 0.72rem; margin-top: 1px; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+  .easy { background: #16a34a; } .medium { background: #d97706; } .hard { background: #dc2626; } .brutal { background: #7c3aed; }
+  .count { color: var(--muted); font-size: 0.75rem; margin: 2px 0 4px; }
+
+  .qhead { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+  .qhead h2 { font-size: 1.1rem; }
+  .badge { font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: .4px; padding: 2px 8px; border-radius: 999px; color: #fff; }
+  .tag { font-size: 0.72rem; color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 1px 8px; }
+  .prompt { font-size: 0.92rem; line-height: 1.6; margin: 8px 0 10px; }
+  .prompt p { margin-bottom: 8px; }
+  .prompt code, .hint code { background: var(--bg); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; font-size: 0.85em; }
+  .prompt ul { margin: 0 0 8px 20px; }
+  .hint { font-size: 0.84rem; color: var(--muted); margin: 4px 0; }
+
+  .editor-wrap { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; margin-top: 8px; }
+  .cm-editor { height: 100%; position: relative; }
+  .cm-editor .cm-scroller { font-family: 'Cascadia Code', 'Fira Code', 'Courier New', monospace; font-size: 0.85rem; line-height: 1.55; max-height: 50vh; }
+  .cm-editor .cm-content { min-height: 200px; }
+  .cm-editor.cm-focused { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .bar { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+  .stat { color: var(--muted); font-size: 0.78rem; }
+  .stat.err { color: var(--err-text); white-space: pre-wrap; }
+
+  #result { margin-top: 10px; overflow: auto; max-height: 46vh; border: 1px solid var(--border); border-radius: 8px; display: none; }
+  #result table { border-collapse: collapse; font-size: 0.8rem; width: 100%; }
+  #result th { position: sticky; top: 0; background: var(--bg); text-align: left; padding: 5px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  #result td { padding: 4px 10px; border-bottom: 1px solid var(--border); font-family: ui-monospace, Menlo, Consolas, monospace; white-space: nowrap; }
+  #result td.null { color: var(--muted); font-style: italic; }
+  .setup { max-width: 1500px; margin: 0 auto 12px; padding: 10px 14px; border: 1px solid rgba(180,83,9,.35); background: rgba(180,83,9,.07); border-radius: 10px; font-size: 0.85rem; display: none; align-items: center; gap: 10px; }
+  .setup.show { display: flex; }
+  .prog { margin: 4px 0 8px; font-size: 0.78rem; color: var(--muted); }
+  .prog .track { height: 6px; background: var(--bg); border: 1px solid var(--border); border-radius: 999px; overflow: hidden; margin-top: 4px; }
+  .prog .track i { display: block; height: 100%; background: #16a34a; width: 0; transition: width .3s; }
+  .opts { display: flex; gap: 12px; flex-wrap: wrap; font-size: 0.78rem; color: var(--muted); margin: 0 0 6px; }
+  .opts label { display: flex; align-items: center; gap: 5px; cursor: pointer; }
+  .opts input { width: auto; }
+  .qi.locked { opacity: .5; cursor: not-allowed; }
+  .qi.next { box-shadow: inset 3px 0 0 var(--accent); }
+  .qi .ic { display: inline-block; width: 18px; text-align: center; margin-right: 4px; }
+  .badge.done { background: #16a34a; } .badge.rev { background: #6b7180; }
+  .box { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-top: 10px; font-size: 0.85rem; }
+  pre.plan-text, .plan pre { font-family: ui-monospace, Menlo, monospace; font-size: 0.78rem; background: rgba(127,127,127,.1); padding: 8px 10px; border-radius: 8px; overflow-x: auto; margin: 4px 0 8px; white-space: pre; }
+  .box h4 { font-size: 0.8rem; text-transform: uppercase; letter-spacing: .4px; color: var(--muted); margin-bottom: 6px; }
+  .box.ok { border-color: rgba(21,128,61,.4); background: rgba(21,128,61,.06); }
+  .box.bad { border-color: rgba(185,28,28,.35); background: rgba(185,28,28,.05); }
+  .box table { border-collapse: collapse; font-size: 0.78rem; margin: 4px 0 8px; }
+  .box th, .box td { border: 1px solid var(--border); padding: 3px 9px; text-align: left; white-space: nowrap; font-family: ui-monospace, Menlo, Consolas, monospace; }
+  .box th { background: var(--bg); }
+  .box td.null { color: var(--muted); font-style: italic; }
+  .box td.yours { background: rgba(185,28,28,.10); } .box td.exp { background: rgba(21,128,61,.10); }
+  .box pre { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 9px 11px; overflow: auto; font-size: 0.82rem; margin: 4px 0 8px; }
+  .box p { margin: 4px 0; line-height: 1.55; }
+  .scroll { overflow: auto; max-width: 100%; }
+  .empty { color: var(--muted); padding: 40px 10px; text-align: center; }
+  /* mock interviews */
+  #mockHome { max-width: 1500px; margin: 0 auto 14px; display: none; }
+  #mockHome.show { display: block; }
+  .mset { border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; margin: 8px 0; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .mset .grow { flex: 1; min-width: 240px; }
+  .mset small { color: var(--muted); display: block; margin-top: 2px; }
+  #revHome, #weakHome { max-width: 1500px; margin: 0 auto 14px; display: none; }
+  #revHome.show, #weakHome.show { display: block; }
+  .revitem { border: 1px solid var(--border); border-radius: 10px; padding: 8px 14px; margin: 6px 0; display: flex; gap: 12px; align-items: center; cursor: pointer; background: transparent; width: 100%; text-align: left; color: inherit; }
+  .revitem.due { border-color: #d97706; }
+  .revitem small { color: var(--muted); display: block; }
+  .revitem .grow { flex: 1; }
+  #revBanner { display: none; margin: 8px 0; padding: 8px 12px; border: 1px solid #d97706; border-radius: 8px; font-size: .88rem; }
+  #weakTable { width: 100%; border-collapse: collapse; font-size: .85rem; margin-top: 8px; }
+  #weakTable th, #weakTable td { text-align: left; padding: 5px 8px; border-bottom: 1px solid var(--border); }
+  .accbar { display: inline-block; width: 90px; height: 8px; border-radius: 4px; background: var(--border); vertical-align: middle; margin-right: 6px; overflow: hidden; }
+  .accbar i { display: block; height: 100%; background: #16a34a; }
+  .main.mock { grid-template-columns: 1fr; }
+  .main.mock aside { display: none; }
+  #mockBar { display: none; margin-bottom: 10px; border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+  #mockBar.show { display: block; }
+  #mockBar .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  #mockClock { font-variant-numeric: tabular-nums; font-size: 1.5rem; font-weight: 700; }
+  #mockClock.low { color: var(--err-text); }
+  #mockClock.done { color: var(--muted); }
+  .mtab { background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 6px 12px; font-size: .85rem; cursor: pointer; }
+  .mtab.sel { border-color: var(--accent); box-shadow: inset 0 -3px 0 var(--accent); font-weight: 600; }
+  #mockIntro { font-size: .88rem; line-height: 1.55; margin-top: 8px; }
+  #mockIntro p { margin-bottom: 6px; }
+  #mockResult { margin-top: 8px; }
+  #mockResult table td, #mockResult table th { font-family: inherit; }
+</style>
+</head>
+<body>
+
+<div class="top">
+  <h1>🏋️ SQL <span>Practice</span></h1>
+  <span class="pill" id="dbPill">checking…</span>
+  <span class="spacer"></span>
+  <button class="secondary" id="btnMock" title="Timed sets of 3 chained questions, like a real SQL interview">🎯 Mock interviews</button>
+  <button class="secondary" id="btnRev" title="Questions where you needed help come back after 3 days, then after 10 days">🔁 Review <span id="revCount"></span></button>
+  <button class="secondary" id="btnWeak" title="Which topics need more practice">📉 Weak topics</button>
+  <button class="secondary" id="btnSchema" title="Show / hide the schema over the page — Alt+S or F2">🗺️ Schema <small style="opacity:.7">Alt+S</small></button>
+  <button class="secondary" id="btnSetup" title="Create the practice database and load every dataset (safe to repeat)">Set up / refresh data</button>
+</div>
+
+<div class="setup" id="setupBanner"><span id="setupMsg"></span><span class="spacer"></span><button id="btnSetupNow">Set up now</button></div>
+
+<section class="card" id="mockHome"><div class="row" style="display:flex;align-items:center;gap:10px"><b>🎯 Mock interviews</b>
+  <span class="stat">A set is 3 chained questions on one business story, with a server-side clock. No “give up”: solutions open when you solve a question or finish the set.</span>
+  <span style="flex:1"></span><button class="secondary" id="btnMockClose">Close ✕</button></div><div id="mockSets"></div></section>
+
+<section class="card" id="revHome"><div style="display:flex;align-items:center;gap:10px"><b>🔁 Review queue</b>
+  <span class="stat">A question you revealed (or solved after 3+ wrong Checks) comes back 3 days later; solve it again without the solution and it returns once more after 10 days.</span>
+  <span style="flex:1"></span><button class="secondary" id="btnRevClose">Close ✕</button></div><div id="revList"></div></section>
+<section class="card" id="weakHome"><div style="display:flex;align-items:center;gap:10px"><b>📉 Weak topics</b>
+  <span class="stat">Weakest first: lowest share solved among the questions you started, then most wrong Checks per started question.</span>
+  <span style="flex:1"></span><button class="secondary" id="btnWeakClose">Close ✕</button></div><div id="weakBody"></div></section>
+
+<section id="schemaPanel">
+  <div class="sp-head">
+    <b id="spTitle">Schema</b><span class="stat" id="spNote"></span>
+    <span class="spacer"></span>
+    <a class="link" id="spOpen" target="_blank" rel="noopener" style="display:none">Open in new tab ↗</a>
+    <button class="secondary" id="spClose">Close ✕</button>
+  </div>
+  <iframe id="schemaFrame" sandbox="allow-scripts" style="display:none" title="Schema map"></iframe>
+  <div id="schemaNative" style="display:none"></div>
+</section>
+
+<div class="main" id="mainGrid">
+  <aside class="card side">
+    <input type="search" id="qSearch" placeholder="Search questions, topics, tags…" />
+    <div class="filters">
+      <select id="fTopic"><option value="">All topics</option></select>
+      <select id="fDiff"><option value="">Any difficulty</option><option>easy</option><option>medium</option><option>hard</option><option>brutal</option></select>
+    </div>
+    <div class="prog"><span id="progText"></span><div class="track"><i id="progBar"></i></div></div>
+    <div class="opts">
+      <label title="Hide the questions you have already completed"><input type="checkbox" id="optHide" /> Hide completed</label>
+      <label title="Questions unlock one after another, in path order. Untick to open any question."><input type="checkbox" id="optOrder" /> Keep order</label>
+    </div>
+    <div class="count" id="qCount"></div>
+    <div id="qlist"></div>
+  </aside>
+
+  <section class="card" id="work">
+    <div id="mockBar">
+      <div class="row"><b id="mockTitle"></b><span class="tag" id="mockDomain"></span><span style="flex:1"></span>
+        <span id="mockClock">--:--</span>
+        <button id="btnMockFinish" class="secondary">🏁 Finish</button><button id="btnMockExit" class="secondary" title="Leave the mock screen; the clock keeps running">Leave</button></div>
+      <div class="row" id="mockTabs" style="margin-top:8px"></div>
+      <details id="mockIntroBox" open><summary class="stat" style="cursor:pointer;margin-top:6px">The interviewer's brief</summary><div id="mockIntro"></div></details>
+      <div id="mockResult"></div>
+    </div>
+    <div class="empty" id="emptyState">Pick a question on the left to start.</div>
+    <div id="qpane" style="display:none">
+      <div class="qhead">
+        <h2 id="qTitle"></h2><span class="badge" id="qBadge"></span><span class="tag" id="qTopic"></span><span class="tag" id="qDataset"></span>
+      </div>
+      <div id="revBanner"></div>
+      <div class="prompt" id="qPrompt"></div>
+      <div class="box" id="sampleBox"></div>
+      <div class="stat" id="planNote" style="display:none;margin:4px 0"></div>
+      <div id="hints"></div>
+      <button class="link" id="btnHint">💡 Show a hint</button>
+      <div class="editor-wrap"><div id="editor"></div></div>
+      <div class="bar">
+        <button id="btnRun">▶ Run</button>
+        <button class="secondary" id="btnExplain" title="Show the query plan (EXPLAIN, the query is not executed)">🔍 Explain</button>
+        <button id="btnCheck" title="Run your query and the reference answer, compare both with DataDiff (Ctrl+Shift+Enter)">✔ Check answer</button>
+        <button class="secondary" id="btnFormat" title="Format the query (Alt+Shift+F)">Format</button>
+        <button class="secondary" id="btnReset" title="Clear back to an empty editor">Clear</button>
+        <span class="stat" id="runStat">Ctrl+Enter runs your query · Ctrl+Shift+Enter checks it. Nothing you type can change the data.</span>
+      </div>
+      <div id="result"></div>
+      <div id="verdict"></div>
+      <div id="solutionBox"></div>
+      <div class="bar" id="afterBar" style="display:none"></div>
+    </div>
+  </section>
+</div>
+
+<script type="module" onerror="__showPageError('the main page script failed to load (a file it needs could not be fetched)')">
+// CodeMirror + sql-formatter: this tool's OWN copy of SQL Studio's bundle (ui/vendor/cm-bundle.js), so changes to
+// SQL Studio can never break this editor.
+import { EditorView, basicSetup, EditorState, Compartment, keymap, sql, PostgreSQL, format as sqlFormat } from "./vendor/cm-bundle.js";
+
+const $ = (id) => document.getElementById(id);
+const DRAFT_KEY = "sql_practice_draft_";
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* storage blocked — drafts just don't persist */ } },
+};
+
+let state = { status: null, questions: [], current: null, schemas: {} };
+
+// ---------------------------------------------------------------- helpers
+async function api(path, opts) {
+  const res = await fetch(path, opts);
+  let data = {};
+  try { data = await res.json(); } catch (e) { /* non-JSON error page */ }
+  if (!res.ok || data.ok === false) throw new Error(data.error || `Request failed (${res.status})`);
+  return data;
+}
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+
+// tiny markdown: **bold**, `code`, "- " lists, blank-line paragraphs — everything escaped first
+function renderMd(src) {
+  const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const inline = (s) => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>");
+  return src.trim().split(/\n\s*\n/).map((block) => {
+    const lines = block.split("\n");
+    if (lines.every((l) => /^\s*[-*] /.test(l))) return "<ul>" + lines.map((l) => "<li>" + inline(l.replace(/^\s*[-*] /, "")) + "</li>").join("") + "</ul>";
+    return "<p>" + lines.map(inline).join("<br>") + "</p>";
+  }).join("");
+}
+
+// ---------------------------------------------------------------- editor (autocomplete follows the dataset's schema)
+const langC = new Compartment();
+const toNamespace = (schemaObj) => {
+  const ns = {};
+  for (const [t, cols] of Object.entries(schemaObj || {})) ns[t] = Object.entries(cols).map(([c, ty]) => ({ label: c, type: "property", detail: String(ty) }));
+  return ns;
+};
+const sqlExt = (schemaObj) => sql({ dialect: PostgreSQL, schema: toNamespace(schemaObj), upperCaseKeywords: true });
+
+const view = new EditorView({
+  state: EditorState.create({
+    doc: "",
+    extensions: [
+      // our keys FIRST: an earlier extension wins, and basicSetup's default keymap binds Mod-Enter to "insert blank line"
+      keymap.of([
+        { key: "Mod-Enter", run: () => { runQuery(); return true; } },
+        { key: "Mod-Shift-Enter", run: () => { checkAnswer(); return true; } },
+        { key: "Alt-Shift-f", run: () => { formatQuery(); return true; } },
+      ]),
+      basicSetup, langC.of(sqlExt({})),
+      EditorView.updateListener.of((u) => { if (u.docChanged && state.current) store.set(DRAFT_KEY + state.current.id, u.state.doc.toString()); }),
+    ],
+  }),
+  parent: $("editor"),
+});
+const setDoc = (text) => view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } });
+const getDoc = () => view.state.doc.toString();
+
+function formatQuery() {
+  const cur = getDoc();
+  if (!cur.trim()) return;
+  try { setDoc(sqlFormat(cur, { language: "postgresql", tabWidth: 2, keywordCase: "upper" })); }
+  catch (e) { $("runStat").className = "stat err"; $("runStat").textContent = "Could not format: " + e.message; }
+}
+
+async function loadSchema(dataset) {
+  if (!state.schemas[dataset]) {
+    try { state.schemas[dataset] = (await api(`datasets/${encodeURIComponent(dataset)}/schema.json`)).schema; }
+    catch (e) { state.schemas[dataset] = null; return null; }
+  }
+  view.dispatch({ effects: langC.reconfigure(sqlExt(state.schemas[dataset])) });
+  return state.schemas[dataset];
+}
+
+// ---------------------------------------------------------------- status + setup
+function showStatus(s) {
+  state.status = s;
+  const pill = $("dbPill"), banner = $("setupBanner");
+  if (s.ready) { pill.textContent = "● practice database ready · " + s.datasets.map((d) => d.name).join(", "); pill.className = "pill ok"; banner.classList.remove("show"); }
+  else {
+    pill.textContent = "practice database not loaded"; pill.className = "pill bad";
+    $("setupMsg").textContent = s.content_found ? "The practice database is missing or out of date." : `No practice content yet. Get it: git clone https://github.com/khushal576/learn-sql.git next to the toolbox folder, put TOOLBOX_PRACTICE_DIR=../learn-sql/practice in .env, then run ./start.sh (or start.bat).`;
+    banner.classList.add("show");
+  }
+}
+async function refreshStatus() {
+  try { showStatus(await api("status")); } catch (e) { $("dbPill").textContent = "status unavailable"; $("dbPill").className = "pill bad"; $("setupMsg").textContent = e.message; $("setupBanner").classList.add("show"); }
+}
+async function runSetup() {
+  $("btnSetup").disabled = $("btnSetupNow").disabled = true;
+  $("dbPill").textContent = "loading datasets…"; $("dbPill").className = "pill";
+  try {
+    const r = await api("setup", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reset: false }) });
+    $("dbPill").textContent = `loaded ${r.loaded.length ? r.loaded.join(", ") : "nothing new"} in ${r.seconds}s`;
+    state.schemas = {}; $("schemaFrame").dataset.src = "";
+  } catch (e) { $("setupMsg").textContent = e.message; $("setupBanner").classList.add("show"); }
+  $("btnSetup").disabled = $("btnSetupNow").disabled = false;
+  await refreshStatus();
+  if (state.current) loadSchema(state.current.dataset);
+}
+$("btnSetup").onclick = $("btnSetupNow").onclick = runSetup;
+
+// ---------------------------------------------------------------- question list
+async function loadFacets() {
+  const f = await api("facets");
+  const sel = $("fTopic");
+  f.topics.forEach((t) => { const o = el("option", "", t); o.value = t; sel.appendChild(o); });
+}
+const ICON = { solved: "✅", revealed: "👁", locked: "🔒", next: "▶", attempted: "◐", new: "○" };
+const strictOrder = () => $("optOrder").checked;
+async function loadQuestions() {
+  const p = new URLSearchParams({ q: $("qSearch").value, topic: $("fTopic").value, difficulty: $("fDiff").value });
+  const r = await api("questions?" + p);
+  state.questions = r.questions; state.summary = r.summary;
+  const sm = r.summary, pct = sm.total ? Math.round((sm.solved / sm.total) * 100) : 0;
+  $("progText").textContent = `✅ ${sm.solved} of ${sm.total} completed` + (sm.revealed ? ` · 👁 ${sm.revealed} revealed (revisit)` : "");
+  $("progBar").style.width = pct + "%";
+  $("revCount").textContent = sm.revisits_due ? `(${sm.revisits_due})` : "";
+  const hide = $("optHide").checked;
+  const shown = state.questions.filter((q) => !(hide && q.status === "solved"));
+  const box = $("qlist"); box.textContent = "";
+  $("qCount").textContent = `${shown.length} question${shown.length === 1 ? "" : "s"}` + (hide && shown.length !== state.questions.length ? ` (${state.questions.length - shown.length} completed hidden)` : "");
+  shown.forEach((q) => {
+    const locked = q.locked && strictOrder();
+    const b = el("button", "qi" + (state.current && state.current.id === q.id ? " sel" : "") + (locked ? " locked" : "") + (q.next ? " next" : ""));
+    const icon = locked ? ICON.locked : q.status === "new" && q.next ? ICON.next : ICON[q.status] || ICON.new;
+    b.appendChild(el("span", "ic", icon));
+    b.appendChild(document.createTextNode(q.title + (q.revisit_due ? " 🔁" : "")));
+    b.appendChild(el("small", "", `#${q.seq} · ${q.id} · ${q.difficulty} · ${q.topic}`));
+    b.title = locked ? "Locked — finish the question before it first (or untick “Keep order”)." : "";
+    b.onclick = () => { if (!locked) openQuestion(q.id); };
+    box.appendChild(b);
+  });
+  if (!shown.length) box.appendChild(el("div", "empty", hide ? "Everything here is completed 🎉" : "No questions match."));
+}
+let searchTimer;
+$("qSearch").oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeout(loadQuestions, 200); };
+$("fTopic").onchange = $("fDiff").onchange = loadQuestions;
+// the two list options are remembered between visits
+for (const [id, key, dflt] of [["optHide", "sql_practice_hide", false], ["optOrder", "sql_practice_order", true]]) {
+  const saved = store.get(key); $(id).checked = saved === null ? dflt : saved === "1";
+  $(id).onchange = () => { store.set(key, $(id).checked ? "1" : "0"); loadQuestions(); };
+}
+
+// ---------------------------------------------------------------- one question
+let hintsShown = 0;
+async function openQuestion(id) {
+  const { question: q } = await api("questions/" + encodeURIComponent(id));
+  state.current = q; hintsShown = 0;
+  $("emptyState").style.display = "none"; $("qpane").style.display = "block";
+  $("qTitle").textContent = q.title;
+  const badge = $("qBadge"); badge.textContent = q.difficulty; badge.className = "badge " + q.difficulty;
+  $("qTopic").textContent = q.topic; $("qDataset").textContent = "dataset: " + q.dataset;
+  renderSample(q); renderStatus(q);
+  $("planNote").style.display = q.check ? "" : "none"; $("planNote").textContent = q.check ? "🧭 " + q.check.note : "";
+  $("qPrompt").innerHTML = renderMd(q.prompt);
+  $("hints").textContent = ""; $("solutionBox").textContent = ""; $("btnHint").style.display = (q.hints || []).length ? "" : "none"; $("btnHint").textContent = "💡 Show a hint"; $("btnHint").disabled = false;
+  renderSolution(q.solution);       // after the clear above: a completed question (or a finished mock) opens with its solution
+  $("result").style.display = "none"; $("verdict").textContent = ""; $("runStat").className = "stat"; $("runStat").textContent = "Ctrl+Enter runs your query · Ctrl+Shift+Enter checks it. Nothing you type can change the data.";
+  setDoc(store.get(DRAFT_KEY + q.id) || "");
+  document.querySelectorAll(".qi").forEach((b) => b.classList.remove("sel"));
+  if (state.mock) renderMockBar(); else loadQuestions();
+  loadSchema(q.dataset);
+  if (!$("schemaPanel").classList.contains("open")) return;
+  renderSchemaPanel();
+}
+$("btnHint").onclick = () => {
+  const hs = state.current.hints || [];
+  if (hintsShown >= hs.length) return;
+  const d = el("div", "hint"); d.innerHTML = `<b>Hint ${hintsShown + 1}:</b> ` + renderMd(hs[hintsShown]).replace(/^<p>|<\/p>$/g, "");
+  $("hints").appendChild(d); hintsShown++;
+  $("btnHint").textContent = hintsShown >= hs.length ? "No more hints" : "💡 Show another hint";
+  $("btnHint").disabled = hintsShown >= hs.length;
+};
+
+// ---------------------------------------------------------------- sample output, status, verdict, solution
+function table(cols, rows, cellClass) {
+  const wrap = el("div", "scroll"), t = el("table"), hr = el("tr");
+  cols.forEach((c) => hr.appendChild(el("th", "", c))); const th = el("thead"); th.appendChild(hr); t.appendChild(th);
+  const tb = el("tbody");
+  rows.forEach((r) => {
+    const tr = el("tr");
+    (Array.isArray(r) ? r : cols.map((c) => r[c])).forEach((v, i) => {
+      const td = v === null || v === undefined ? el("td", "null", "NULL") : el("td", cellClass && cellClass(i) || "", typeof v === "object" ? JSON.stringify(v) : String(v));
+      tr.appendChild(td);
+    });
+    tb.appendChild(tr);
+  });
+  t.appendChild(tb); wrap.appendChild(t); return wrap;
+}
+function renderSample(q) {
+  const box = $("sampleBox"); box.textContent = ""; box.className = "box";
+  box.appendChild(el("h4", "", "Expected output — use exactly these column names"));
+  if (!q.sample) { box.appendChild(el("p", "", "The sample could not be computed (is the practice database loaded?).")); return; }
+  box.appendChild(table(q.sample.columns, q.sample.rows));
+  box.appendChild(el("p", "stat", `${q.sample.total_rows}${q.sample.truncated ? "+" : ""} row${q.sample.total_rows === 1 ? "" : "s"} in the full answer (first ${q.sample.rows.length} shown). ` +
+    (q.ordered ? "Row ORDER matters for this question." : "Row order does not matter.") + " Numbers are compared to 2 decimals."));
+}
+function renderStatus(q) {
+  const badge = $("qBadge");
+  if (q.status === "solved") { badge.textContent = "✓ completed"; badge.className = "badge done"; }
+  else if (q.status === "revealed") { badge.textContent = "👁 revealed — redo later"; badge.className = "badge rev"; }
+  else { badge.textContent = q.difficulty; badge.className = "badge " + q.difficulty; }
+  renderSolution(q.solution);
+  renderAfter(q);
+  const rb = $("revBanner"), rv = q.revisit;
+  if (rv && rv.open) { rb.style.display = "block"; rb.textContent = `🔁 Revisit due — solve it again without the solution (stage ${rv.stage} of 2)`; }
+  else { rb.style.display = "none"; rb.textContent = ""; }
+}
+function renderSolution(sol) {
+  const box = $("solutionBox"); box.textContent = "";
+  if (!sol) return;
+  const b = el("div", "box"); b.appendChild(el("h4", "", "Reference solution"));
+  b.appendChild(el("pre", "", sol.sql));
+  if (sol.trap) { b.appendChild(el("h4", "", "The trap")); const d = el("div"); d.innerHTML = renderMd(sol.trap); b.appendChild(d); }
+  if (sol.followup) { b.appendChild(el("h4", "", "Interviewer follow-up")); const d = el("div"); d.innerHTML = renderMd(sol.followup); b.appendChild(d); }
+  (sol.alternatives || []).forEach((a, i) => { b.appendChild(el("h4", "", "Another way" + ((sol.alternatives.length > 1) ? ` ${i + 1}` : ""))); b.appendChild(el("pre", "", a)); });
+  box.appendChild(b);
+}
+function renderAfter(q) {
+  const bar = $("afterBar"); bar.textContent = ""; bar.style.display = "none";
+  const done = q.status === "solved" || q.status === "revealed";
+  if (q.mock) return;                     // mock questions: no give-up / next / redo — the set's own bar handles it
+  if (!done && !q.can_reveal) return;
+  bar.style.display = "flex";
+  if (!done && q.can_reveal) {
+    const b = el("button", "secondary", "👁 Give up and show the solution"); b.title = "Counts as skipped, not completed — it comes back for revisiting.";
+    b.onclick = async () => { if (!confirm("Show the solution? This question will NOT get the completed mark.")) return; const r = await api(`questions/${encodeURIComponent(q.id)}/reveal`, { method: "POST" }); state.current = r.question; renderStatus(r.question); await loadQuestions(); };
+    bar.appendChild(b);
+  }
+  if (done) {
+    const nx = el("button", "", "Next question →"); nx.onclick = async () => { await loadQuestions(); const id = state.summary.next_id; if (id && id !== q.id) openQuestion(id); else nx.textContent = "That was the last one 🎉"; };
+    const redo = el("button", "secondary", "↺ Redo this question"); redo.onclick = async () => { await api(`questions/${encodeURIComponent(q.id)}/reset`, { method: "POST" }); openQuestion(q.id); };
+    bar.appendChild(nx); bar.appendChild(redo);
+  }
+}
+function renderVerdict(r) {
+  const v = $("verdict"); v.textContent = "";
+  const box = el("div", "box " + (r.correct ? "ok" : "bad")); v.appendChild(box);
+  if (r.plan_checked) {
+    // shown for pass and fail alike: the learner learns to read plans
+    const pb = el("div", "plan");
+    pb.appendChild(el("h4", "", r.plan_ok ? "Query plan — rules satisfied ✅" : "Query plan — rules broken ❌"));
+    (r.plan_failures || []).forEach((m) => pb.appendChild(el("p", "", "⚠ " + m)));
+    pb.appendChild(el("pre", "", r.plan_text));
+    box.appendChild(pb);
+  }
+  if (r.correct) {
+    box.appendChild(el("p", "", `✅ Correct — completed (attempt ${r.attempts}). Your result matches the expected output exactly: ${r.rows_expected} rows.`));
+    return;
+  }
+  box.appendChild(el("p", "", `❌ Not yet — attempt ${r.attempts}.` + (r.plan_checked && r.columns_ok && !r.missing_total && !r.unexpected_total && !r.cell_diffs_total ? " Your result is right; the plan is not." : "")));
+  if (!r.columns_ok) {
+    box.appendChild(el("p", "", r.reason));
+    box.appendChild(el("h4", "", "Expected columns")); box.appendChild(table(r.expected_columns, []));
+    box.appendChild(el("h4", "", "Your columns")); box.appendChild(table(r.your_columns, []));
+  } else {
+    if (r.reason) box.appendChild(el("p", "", r.reason));
+    box.appendChild(el("p", "", `Rows: yours ${r.rows_yours}, expected ${r.rows_expected}.`));
+    if (r.order_only) box.appendChild(el("p", "", "🔀 Right rows, wrong order — this question needs the rows in a specific order (add or fix ORDER BY, and a tie-breaker for rows that share the sort value)."));
+    if (r.rows_first) box.appendChild(el("p", "", "First get the right ROWS — the order is checked after that."));
+    if (r.missing_total) { box.appendChild(el("h4", "", `Missing from your result (${r.missing_total}${r.missing_total > r.missing.length ? ", first " + r.missing.length : ""})`)); box.appendChild(table(r.expected_columns, r.missing, () => "exp")); }
+    if (r.unexpected_total && r.unexpected.length) { box.appendChild(el("h4", "", `Rows you returned that should not be there (${r.unexpected_total}${r.unexpected_total > r.unexpected.length ? ", first " + r.unexpected.length : ""})`)); box.appendChild(table(r.your_columns, r.unexpected, () => "yours")); }
+    if (r.cell_diffs_total && !r.order_only) {
+      box.appendChild(el("h4", "", `Different values (${r.cell_diffs_total}${r.cell_diffs_total > r.cell_diffs.length ? ", first " + r.cell_diffs.length : ""})`));
+      const cols = r.ordered ? ["row", "column", "yours", "expected"] : ["column", "yours", "expected"];
+      box.appendChild(table(cols, r.cell_diffs.map((d) => (r.ordered ? [d.row, d.column, d.yours, d.expected] : [d.column, d.yours, d.expected])), (i) => (i === cols.length - 2 ? "yours" : i === cols.length - 1 ? "exp" : "")));
+    }
+  }
+  box.appendChild(el("p", "stat", "Compared with DataDiff — numbers to 2 decimals, text exactly (case counts)."));
+}
+async function checkAnswer() {
+  if (!state.current) return;
+  const stat = $("runStat"); stat.className = "stat"; stat.textContent = "Checking…"; $("btnCheck").disabled = true;
+  try {
+    const r = await api("check", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: state.current.id, sql: getDoc() }) });
+    stat.textContent = r.correct ? "Correct ✅" : "Not yet — see the comparison below.";
+    renderVerdict(r);
+    Object.assign(state.current, { status: r.status, attempts: r.attempts, failed: r.failed, can_reveal: r.can_reveal, solution: r.solution, revisit: r.revisit });
+    renderStatus(state.current);
+    if (state.mock) await refreshMock(); else await loadQuestions();
+  } catch (e) { $("verdict").textContent = ""; stat.className = "stat err"; stat.textContent = e.message; if (state.mock) refreshMock().catch(() => {}); }
+  $("btnCheck").disabled = false;
+}
+$("btnCheck").onclick = checkAnswer;
+
+// ---------------------------------------------------------------- run
+function renderResult(r) {
+  const box = $("result"); box.textContent = ""; box.style.display = "block";
+  const t = el("table"), thead = el("thead"), hr = el("tr");
+  r.columns.forEach((c) => hr.appendChild(el("th", "", c))); thead.appendChild(hr); t.appendChild(thead);
+  const tb = el("tbody");
+  r.rows.forEach((row) => {
+    const tr = el("tr");
+    row.forEach((v) => { const td = v === null ? el("td", "null", "NULL") : el("td", "", typeof v === "object" ? JSON.stringify(v) : String(v)); tr.appendChild(td); });
+    tb.appendChild(tr);
+  });
+  t.appendChild(tb); box.appendChild(t);
+}
+async function runQuery() {
+  if (!state.current) return;
+  const stat = $("runStat"); stat.className = "stat"; stat.textContent = "Running…"; $("btnRun").disabled = true;
+  try {
+    const r = await api("run", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dataset: state.current.dataset, sql: getDoc(), limit: 200 }) });
+    renderResult(r);
+    stat.textContent = `${r.row_count} row${r.row_count === 1 ? "" : "s"}${r.truncated ? " (first 200 shown)" : ""} · ${r.ms} ms`;
+  } catch (e) { $("result").style.display = "none"; stat.className = "stat err"; stat.textContent = e.message; }
+  $("btnRun").disabled = false;
+}
+$("btnRun").onclick = runQuery;
+async function explainQuery() {
+  if (!state.current) return;
+  const stat = $("runStat"); stat.className = "stat"; stat.textContent = "Planning…"; $("btnExplain").disabled = true;
+  try {
+    const r = await api("explain", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dataset: state.current.dataset, sql: getDoc() }) });
+    const box = $("result"); box.textContent = ""; box.style.display = "block";
+    box.appendChild(el("h4", "", "Query plan (estimated, not executed)")); box.appendChild(el("pre", "plan-text", r.text));
+    stat.textContent = "Plan only — est. rows are the planner's guess. Read bottom-up: the deepest steps run first.";
+  } catch (e) { $("result").style.display = "none"; stat.className = "stat err"; stat.textContent = e.message; }
+  $("btnExplain").disabled = false;
+}
+$("btnExplain").onclick = explainQuery;
+$("btnFormat").onclick = formatQuery;
+$("btnReset").onclick = () => { setDoc(""); $("result").style.display = "none"; };
+
+// ---------------------------------------------------------------- schema panel (above the main screen)
+async function renderSchemaPanel() {
+  const ds = state.current ? state.current.dataset : ((state.status && state.status.datasets[0]) || {}).name;
+  if (!ds) { $("spTitle").textContent = "Schema"; $("spNote").textContent = "Pick a question first."; return; }
+  const meta = ((state.status && state.status.datasets) || []).find((d) => d.name === ds) || {};
+  $("spTitle").textContent = "Schema — " + (meta.title || ds);
+  const frame = $("schemaFrame"), nat = $("schemaNative"), open = $("spOpen");
+  if (meta.loaded) {
+    // The generated schema page (graph + left column list; or a hand-saved datasets/<name>/schema.html if one exists).
+    $("spNote").textContent = "click a table to highlight its relationships";
+    const url = `datasets/${encodeURIComponent(ds)}/schema.html`;
+    if (frame.dataset.src !== url) { frame.src = url; frame.dataset.src = url; }
+    frame.style.display = "block"; nat.style.display = "none"; open.href = url; open.style.display = "";
+  } else {
+    // Database not loaded yet: nothing to draw from.
+    $("spNote").textContent = "";
+    frame.style.display = "none"; open.style.display = "none"; nat.style.display = "block";
+    nat.textContent = "The practice database is not loaded yet — press “Set up / refresh data”.";
+  }
+}
+function toggleSchema(force) {
+  const p = $("schemaPanel");
+  const open = force === undefined ? !p.classList.contains("open") : force;
+  p.classList.toggle("open", open); $("btnSchema").classList.toggle("on", open);
+  if (open) renderSchemaPanel(); else view.focus();      // closing puts the cursor straight back in the editor
+}
+$("btnSchema").onclick = () => toggleSchema();
+// Alt+S or F2 toggles the schema from anywhere (capture phase: CodeMirror cannot swallow it). Esc closes it.
+window.addEventListener("keydown", (e) => {
+  const isToggle = (e.altKey && !e.ctrlKey && !e.metaKey && e.code === "KeyS") || (e.key === "F2" && !e.altKey && !e.ctrlKey);
+  if (isToggle) { e.preventDefault(); e.stopPropagation(); toggleSchema(); }
+  else if (e.key === "Escape" && $("schemaPanel").classList.contains("open")) toggleSchema(false);
+}, true);
+// The schema page lives in an iframe; once you click inside it the keys go there, so it forwards the same shortcuts.
+window.addEventListener("message", (e) => {
+  if (e.source === $("schemaFrame").contentWindow && e.data && e.data.type === "schema-toggle") toggleSchema();
+});
+$("spClose").onclick = () => toggleSchema(false);
+
+
+// ---------------------------------------------------------------- mock interviews (reuse the question pane above)
+const fmtClock = (sec) => { sec = Math.max(0, Math.round(sec)); return String(Math.floor(sec / 60)).padStart(2, "0") + ":" + String(sec % 60).padStart(2, "0"); };
+const fmtUsed = (sec) => { const m = Math.floor(sec / 60); return `${m} min ${sec % 60} s`; };
+let mockTimer = null;
+function mockRemaining() {            // server-side clock: remaining at fetch time minus what elapsed here since (immune to local clock skew)
+  const m = state.mock; if (!m || m.run.finished) return 0;
+  return Math.max(0, m.run.remaining_seconds - (performance.now() - m.fetchedAt) / 1000);
+}
+function setMock(d) { state.mock = Object.assign({}, d, { fetchedAt: performance.now() }); }
+async function loadMockHome() {
+  const r = await api("mocks"), box = $("mockSets"); box.textContent = "";
+  if (!r.sets.length) box.appendChild(el("div", "empty", "No mock sets yet."));
+  r.sets.forEach((s) => {
+    const row = el("div", "mset"), info = el("div", "grow");
+    info.appendChild(el("b", "", s.title)); info.appendChild(el("small", "", `${s.domain ? s.domain + " · " : ""}${s.minutes} min · 3 questions`));
+    const st = s.status === "in_progress" ? `⏱ in progress — ${fmtClock(s.remaining_seconds)} left` : s.status === "finished" ? "finished" : "not started";
+    info.appendChild(el("small", "", st + (s.best_score !== null ? ` · best ${s.best_score}/3 · last ${s.last_score}/3 in ${fmtUsed(s.last_used_seconds)} · ${s.runs} run${s.runs === 1 ? "" : "s"}` : "")));
+    row.appendChild(info);
+    const go = el("button", "", s.status === "in_progress" ? "▶ Resume" : s.status === "finished" ? "↻ Start again" : "▶ Start"); go.dataset.set = s.id;
+    go.onclick = async () => { if (s.status !== "in_progress" && !confirm(`Start “${s.title}”? The ${s.minutes}-minute clock starts now and cannot be paused.`)) return; await enterMock(s.id, true); };
+    row.appendChild(go);
+    if (s.status === "finished") { const v = el("button", "secondary", "View results"); v.onclick = () => enterMock(s.id, false); row.appendChild(v); }
+    box.appendChild(row);
+  });
+}
+async function toggleMockHome(force) {
+  const h = $("mockHome"), open = force === undefined ? !h.classList.contains("show") : force;
+  h.classList.toggle("show", open);
+  if (open) { try { await loadMockHome(); } catch (e) { $("mockSets").textContent = e.message; } }
+}
+async function enterMock(setId, start) {
+  try { setMock(start ? await api(`mocks/${encodeURIComponent(setId)}/start`, { method: "POST" }) : await api("mocks/" + encodeURIComponent(setId))); }
+  catch (e) { alert(e.message); return; }
+  toggleMockHome(false);
+  $("mainGrid").classList.add("mock"); $("mockBar").classList.add("show");
+  $("mockTitle").textContent = state.mock.set.title; $("mockDomain").textContent = state.mock.set.domain;
+  $("mockIntro").innerHTML = renderMd(state.mock.set.intro);
+  $("mockIntroBox").open = !state.mock.run.finished;
+  clearInterval(mockTimer); mockTimer = setInterval(tickMock, 1000);
+  await openQuestion(state.mock.set.questions[0]);
+  tickMock();
+}
+function leaveMock() {
+  clearInterval(mockTimer); state.mock = null;
+  $("mainGrid").classList.remove("mock"); $("mockBar").classList.remove("show");
+  state.current = null; $("qpane").style.display = "none"; $("emptyState").style.display = "";
+  loadQuestions();
+}
+function renderMockBar() {
+  const m = state.mock; if (!m) return;
+  const tabs = $("mockTabs"); tabs.textContent = "";
+  m.questions.forEach((q, i) => {
+    const b = el("button", "mtab" + (state.current && state.current.id === q.id ? " sel" : ""), `${ICON[q.status] || ICON.new} Q${i + 1} · ${q.difficulty}`);
+    b.title = q.title; b.onclick = () => openQuestion(q.id); tabs.appendChild(b);
+  });
+  $("btnMockFinish").style.display = m.run.finished ? "none" : "";
+  renderMockResult();
+}
+function renderMockResult() {
+  const m = state.mock, box = $("mockResult"); box.textContent = "";
+  if (!m.run.finished) return;
+  const solved = m.questions.filter((q) => q.status === "solved").length;
+  const b = el("div", "box " + (solved === 3 ? "ok" : "")); b.appendChild(el("h4", "", "Result"));
+  b.appendChild(el("p", "", `Solved ${solved} of 3 · time used ${fmtUsed(m.run.used_seconds)} of ${m.set.minutes} min. Every solution, trap and follow-up is open below — click a question tab.`));
+  const t = el("table"), th = el("tr"); ["Question", "Status", "Attempts"].forEach((c) => th.appendChild(el("th", "", c))); t.appendChild(th);
+  m.questions.forEach((q, i) => { const tr = el("tr"); [`Q${i + 1} ${q.title}`, q.status === "solved" ? "✅ solved" : q.status === "attempted" ? "◐ attempted, not solved" : "○ not attempted", String(q.attempts)].forEach((c) => tr.appendChild(el("td", "", c))); t.appendChild(tr); });
+  b.appendChild(t); box.appendChild(b);
+}
+async function refreshMock() {
+  if (!state.mock) return;
+  const wasFinished = state.mock.run.finished;
+  setMock(await api("mocks/" + encodeURIComponent(state.mock.set.id)));
+  renderMockBar();
+  if (!wasFinished && state.mock.run.finished) await openQuestion(state.current.id);   // the solutions just opened
+}
+async function tickMock() {
+  const m = state.mock; if (!m) return;
+  const clock = $("mockClock");
+  if (m.run.finished) { clock.textContent = "finished"; clock.className = "done"; clearInterval(mockTimer); return; }
+  const rem = mockRemaining();
+  clock.textContent = fmtClock(rem); clock.className = rem < 300 ? "low" : "";
+  if (rem <= 0 && !m.polling) { m.polling = true; try { await refreshMock(); $("mockIntroBox").open = false; } finally { if (state.mock) state.mock.polling = false; } }
+}
+// ---------------------------------------------------------------- review queue + weak topics
+function fmtDue(iso) {
+  const ms = new Date(iso).getTime() - Date.now(), d = Math.round(ms / 86400000);
+  return ms <= 0 ? "due now" : d <= 0 ? "due in under a day" : `due in ${d} day${d === 1 ? "" : "s"}`;
+}
+async function toggleRev(force) {
+  const h = $("revHome"), open = force === undefined ? !h.classList.contains("show") : force;
+  h.classList.toggle("show", open);
+  if (!open) return;
+  if (open) { $("weakHome").classList.remove("show"); }
+  const box = $("revList"); box.textContent = "";
+  try {
+    const r = await api("revisits");
+    const add = (it, due) => {
+      const b = el("button", "revitem" + (due ? " due" : ""));
+      const g = el("div", "grow"); g.appendChild(el("b", "", (due ? "🔁 " : "") + it.title));
+      g.appendChild(el("small", "", `${it.id} · ${it.topic} · stage ${it.stage} of 2 · ${due ? "due now" : fmtDue(it.due_at)}`));
+      b.appendChild(g);
+      b.onclick = () => { if (state.mock) return; toggleRev(false); openQuestion(it.id); };
+      box.appendChild(b);
+    };
+    r.due.forEach((it) => add(it, true)); r.upcoming.forEach((it) => add(it, false));
+    if (!r.due.length && !r.upcoming.length) box.appendChild(el("div", "empty", "Nothing to review yet. Reveal a solution or solve something the hard way and it will show up here."));
+    box.appendChild(el("div", "stat", `${r.counts.due} due · ${r.counts.upcoming} upcoming · ${r.counts.mastered} mastered`));
+  } catch (e) { box.textContent = e.message; }
+}
+async function toggleWeak(force) {
+  const h = $("weakHome"), open = force === undefined ? !h.classList.contains("show") : force;
+  h.classList.toggle("show", open);
+  if (!open) return;
+  $("revHome").classList.remove("show");
+  const box = $("weakBody"); box.textContent = "";
+  try {
+    const r = await api("weak-topics");
+    const t = el("table"); t.id = "weakTable";
+    const hr = el("tr"); ["Topic", "Solved / total", "Revealed", "Failed checks", "Accuracy", ""].forEach((c) => hr.appendChild(el("th", "", c))); t.appendChild(hr);
+    r.topics.forEach((x) => {
+      const tr = el("tr"); tr.dataset.topic = x.topic;
+      tr.appendChild(el("td", "", x.topic)); tr.appendChild(el("td", "", `${x.solved} / ${x.total}`));
+      tr.appendChild(el("td", "", String(x.revealed))); tr.appendChild(el("td", "", String(x.failed_checks)));
+      const acc = el("td"), bar = el("span", "accbar"), fill = el("i"); fill.style.width = x.accuracy === null ? "0%" : Math.round(x.accuracy * 100) + "%";
+      bar.appendChild(fill); acc.appendChild(bar); acc.appendChild(document.createTextNode(x.accuracy === null ? "–" : Math.round(x.accuracy * 100) + "%")); tr.appendChild(acc);
+      const go = el("td"), pb = el("button", "secondary", "Practice");
+      pb.onclick = () => { if (state.mock) return; $("fTopic").value = x.topic; toggleWeak(false); loadQuestions(); };
+      go.appendChild(pb); tr.appendChild(go); t.appendChild(tr);
+    });
+    box.appendChild(t);
+  } catch (e) { box.textContent = e.message; }
+}
+$("btnRev").onclick = () => toggleRev(); $("btnRevClose").onclick = () => toggleRev(false);
+$("btnWeak").onclick = () => toggleWeak(); $("btnWeakClose").onclick = () => toggleWeak(false);
+
+$("btnMock").onclick = () => toggleMockHome();
+$("btnMockClose").onclick = () => toggleMockHome(false);
+$("btnMockExit").onclick = leaveMock;
+$("btnMockFinish").onclick = async () => {
+  if (!confirm("Finish the interview now? You cannot answer any more; every solution opens.")) return;
+  try { const wasId = state.current.id; setMock(await api(`mocks/${encodeURIComponent(state.mock.set.id)}/finish`, { method: "POST" })); renderMockBar(); await openQuestion(wasId); tickMock(); }
+  catch (e) { alert(e.message); }
+};
+
+// ---------------------------------------------------------------- start
+(async function init() {
+  await refreshStatus();
+  if (state.status && state.status.content_found && !state.status.ready) await runSetup();   // first open: load everything once
+  await loadFacets();
+  await loadQuestions();
+})();
+</script>
+</body>
+</html>
