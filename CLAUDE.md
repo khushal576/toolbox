@@ -1,5 +1,7 @@
 # Toolbox — rules and index (read this first)
 
+> **Owner's plan comes first.** The owner's career plan and daily log live in the private `timesheet` repo (`git@github.com:khushal576/timesheet.git`, locally `../timesheet/`). Read `timesheet/CLAUDE.md` and `timesheet/PLAN.md` before suggesting work here. Status until the owner has joined a new job: **Toolbox is frozen (bug fixes only, roadmap paused)**, unless the owner explicitly asks for something.
+
 Toolbox is a **plugin workspace**: many small tools (each a folder with a `manifest.yaml`) behind one gateway on `http://localhost:8000`,
 run with Docker Compose on one machine. This file is deliberately short: **rules + where to look**. Detail lives in the files named
 below (moved there verbatim by roadmap session O3, 2026-11-10) — open the one that matches your task before editing anything.
