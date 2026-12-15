@@ -133,6 +133,9 @@ the entry's id.
   PII guesses that are pre-selected but only applied when you press Load, templates (save / apply by name or position — salts and
   seeds are never saved), "Drop other columns". A grid left unchanged sends no map (the quick path). Changing the source drops the
   preview. Not offered for database copies or read-in-place tables. Job notes show cast warnings and protected columns.
+- **One table per file (2026-12-15):** 2+ uploaded files → choice "one table per file" (default) / "all into one table". Per-file mode
+  hides the column map and shows a file list (tick, table name, read-only columns per file); Load runs one `/load` per file in turn, each
+  file staged separately (a staged upload is deleted after its load succeeds). Only for *Upload files*, and no column map per file yet.
 - The Tables part and the Load part talk through two DOM events (`vaultdl:ready`, `vaultdata:changed`) and
   `window.vaultDl` (`showLoad`, `newTable(ws)`, `copyFrom(ws, table)`) — the first script runs before the second, so don't call
   `vaultDl` at parse time.

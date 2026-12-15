@@ -19,7 +19,7 @@ The power-user page of **Vault Data** (the lake catalog, `../core/lake.py`): **l
 "Redshift COPY" style — and query them with SQL (Athena style, L3). Browsing, previewing, renaming and deleting
 tables happens in the Vault page's 📦 Data tab; this tool is about getting data IN and querying it (🔎 SQL tab, L3).
 
-Sources: a **browser upload** (several files → one table), the shared **data folder** (`~/toolbox-data` on the
+Sources: a **browser upload** (several files → one table, or one table per file: the page loads them one by one, each its own staged upload), the shared **data folder** (`~/toolbox-data` on the
 owner's machine → `/data` read-only in rt-data + worker; `TOOLBOX_DATA_DIR`), a **link** (http/https), or a
 **pattern** (`sales/2026-*.csv`, `logs/**/*.json.gz`). Formats are detected (extension, else content): CSV/TSV/text
 (delimiter + header + types by DuckDB), JSON / JSON Lines, Parquet, XML (via core.normalizer → JSON lines), Excel

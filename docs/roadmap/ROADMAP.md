@@ -703,6 +703,12 @@ owner approval before H1).** All the ADR-MCP safety rules stay as they are; the 
 
 ## Handoff log
 
+- 2026-12-15 – **Load files: one table per uploaded file (owner request, not a roadmap session; NOT committed):** picking 2+ files under
+  *Upload files* now asks "one table per file" (default) or "all into one table" (the old behaviour). Per-file mode: step 2 lists the files
+  (include tick, editable table name, "Preview all columns" → read-only columns + samples + 🛡 PII guesses per file); the Load button loads
+  them one after another, each file staged on its own (`stageOne` — the worker deletes a staged upload after its load, so one shared upload
+  can't feed several loads), with a per-file result table; a failure doesn't stop the rest. UI only (`vault/ui/index.html`, `pf*`). No column
+  map in per-file mode yet. Verified live in headless Chrome (3 parquet files → 3 tables; rerun in "new only" reports each existing table).
 - 2026-12-07 – **SQL Practice back in Toolbox (owner request):** `sql-practice/` (Dockerfile COPYs + `sql_practice/__init__`, smoke `API_CHECKS`,
   `tests/smoke/test_sql_practice.py`, `tests/unit/test_sql_practice_revisit.py`). Its content stays in the public learn-sql repo, mounted read-only
   from `TOOLBOX_PRACTICE_DIR` (default: an empty git-ignored `./sql-practice-content` that `start.sh`/`start.bat` create, so a fresh install never

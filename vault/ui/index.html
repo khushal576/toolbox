@@ -162,6 +162,17 @@
   .dl .banner { background: #fff7e6; border: 1px solid #f3d29b; color: #92520b; border-radius: 8px; padding: 8px 12px; font-size: 0.8rem; margin-top: 10px; }
   .dl .tplbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
   .dl .tplbar select { width: auto; min-width: 180px; }
+  .dl table.pf { width: 100%; min-width: 640px; }
+  .dl table.pf td { vertical-align: top; }
+  .dl table.pf input[type=text] { padding: 4px 6px; font-size: 0.8rem; max-width: 260px; }
+  .dl table.pf tr.off > td { opacity: 0.45; }
+  .dl table.pf a.cols { cursor: pointer; text-decoration: underline; }
+  .dl table.pf tr.cols > td { background: var(--bg); padding: 6px 8px 10px 34px; }
+  .dl table.pf .colgrid { display: flex; flex-wrap: wrap; gap: 6px; }
+  .dl table.pf .col { border: 1px solid var(--border); border-radius: 6px; padding: 3px 8px; font-size: 0.75rem; background: var(--card, #fff); max-width: 260px; }
+  .dl table.pf .col .smp { color: var(--muted); font-size: 0.7rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dl table.pf .col.sens { border-color: #f3d29b; background: #fff7e6; }
+  .dl .st-ok { color: #15803d; } .dl .st-err { color: #b91c1c; }
   .dl #dl_jobNotes { font-size: 0.82rem; margin-top: 8px; line-height: 1.6; }
   .dl th, .dl td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); }
   .dl th { font-size: 0.68rem; text-transform: uppercase; color: var(--muted); }
@@ -293,9 +304,13 @@
     </div>
 
     <div id="dl_src-upload">
-      <div class="drop" id="dl_drop">Drop files here or <u>choose files</u> — several files of the same kind become one table
+      <div class="drop" id="dl_drop">Drop files here or <u>choose files</u> — pick several to load each into its own table, or all into one
         <input type="file" id="dl_fileInput" multiple style="display:none" /></div>
       <div class="chips" id="dl_fileChips"></div>
+      <div class="radio" id="dl_splitBox" style="display:none;margin-top:10px">
+        <label><input type="radio" name="dl_split" value="each" checked /> <b>one table per file</b> (each file becomes its own table)</label>
+        <label><input type="radio" name="dl_split" value="one" /> all files into <b>one</b> table (files with the same columns)</label>
+      </div>
     </div>
 
     <div id="dl_src-folder" style="display:none">
@@ -376,7 +391,18 @@
   </div>
 
   <div class="card" id="dl_colCard">
-    <h2><span class="step">2</span> Columns <span class="hint" style="font-weight:400">(optional)</span></h2>
+    <h2><span class="step">2</span> Columns <span class="hint" style="font-weight:400" id="dl_colOpt">(optional)</span></h2>
+    <div id="dl_pfPart" style="display:none">
+      <p class="hint">Each file below becomes its own table. Untick a file to skip it, change its table name, and press
+        <b>Preview all columns</b> to check each file's columns before you load (click a row's column count to open it).</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px">
+        <button class="ghost" id="dl_btnPfPreview">🔍 Preview all columns</button>
+        <span class="hint" id="dl_pfStatus"></span>
+      </div>
+      <div class="msg err" id="dl_pfErr"></div>
+      <div class="cm-wrap"><table class="pf" id="dl_pf"></table></div>
+    </div>
+    <div id="dl_mapPart">
     <p class="hint" id="dl_colIntro">Load everything as it is, or preview the columns first: keep only some, load under another name,
       change the type, fill empty values — and protect sensitive columns (mask, hash, shuffle…).</p>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px">
@@ -401,6 +427,7 @@
       </div>
       <p class="hint" style="margin-top:6px">A template remembers names, types, fill values and the kind of protection — never salts or
         seeds, so type those again when you use it.</p>
+    </div>
     </div>
   </div>
 
@@ -455,6 +482,7 @@
     </div>
     <div class="msg" id="dl_jobMsg"></div>
     <div id="dl_jobNotes"></div>
+    <div class="cm-wrap" id="dl_pfJobBox" style="display:none"><table class="pf" id="dl_pfJobs"></table></div>
   </div>
 
   <div class="card">
@@ -1128,7 +1156,7 @@ $("srcTabs").addEventListener("click", (e) => {
   if (src === "db") loadConnections();
   if (src === "s3") loadS3Locations();
   if (src === "table") loadTableChoices();
-  updateName();
+  layout();
   sourceChanged();
 });
 
@@ -1143,7 +1171,142 @@ function pick(files) {
   $("fileChips").innerHTML = files.map((f) => `<span class="chip">${esc(f.name)} · ${fmtBytes(f.size)}</span>`).join("");
   if (files.length && !$("table").value) { $("table").value = safeName(files[0].name); updateName(); }
   $("addFile").checked = files.length > 1;
+  const used = new Set();
+  pf = files.map((f) => {
+    let t = safeName(f.name), k = 2;
+    while (used.has(t)) t = safeName(f.name).slice(0, 59) + "_" + k++;
+    used.add(t);
+    return { file: f, on: true, table: t, upload: null, cols: null, err: "", open: false, status: "" };
+  });
+  msg($("pfErr"), ""); $("pfStatus").textContent = "";
+  layout();
   sourceChanged();
+}
+
+// ---- several uploaded files → one table per file ----
+let pf = [], pfStop = false;   // [{file, on, table, upload: {upload_id, files} | null, cols, err, open, status}]
+const NAME_OK = /^[a-z][a-z0-9_]{0,62}$/;
+const splitEach = () => src === "upload" && picked.length > 1 && document.querySelector("input[name=dl_split]:checked").value === "each";
+function layout() {
+  const each = splitEach();
+  $("splitBox").style.display = src === "upload" && picked.length > 1 ? "" : "none";
+  $("pfPart").style.display = each ? "" : "none";
+  $("mapPart").style.display = each ? "none" : "";
+  $("colOpt").textContent = each ? "(check each file)" : "(optional)";
+  $("addFile").disabled = each;
+  if (each) { if (cmap) dropMap(""); renderPf(); }
+  updateName();
+}
+document.querySelectorAll("input[name=dl_split]").forEach((r) => r.addEventListener("change", layout));
+function renderPf() {
+  const head = '<thead><tr><th style="width:44px">Load</th><th>File</th><th>Table name</th><th>Columns</th></tr></thead>';
+  $("pf").innerHTML = head + "<tbody>" + pf.map((e, i) => {
+    const colTxt = e.err ? `<span class="st-err">${esc(e.err)}</span>` : e.cols
+      ? `<a class="cols" data-open="${i}">${e.open ? "▾" : "▸"} ${e.cols.length} column(s)</a>` + (e.cols.some((c) => c.suggestion) ? ' <span class="tag">🛡 may hold personal data</span>' : "")
+      : '<span class="muted">not read yet</span>';
+    const main = `<tr data-i="${i}" class="${e.on ? "" : "off"}">
+      <td><input type="checkbox" data-f="on"${e.on ? " checked" : ""} /></td>
+      <td><span class="mono">${esc(e.file.name)}</span> <span class="muted">${fmtBytes(e.file.size)}</span></td>
+      <td><input type="text" data-f="table" value="${esc(e.table)}" /></td><td>${colTxt}</td></tr>`;
+    const det = e.cols && e.open ? `<tr class="cols"><td colspan="4"><div class="colgrid">` + e.cols.map((c) =>
+      `<div class="col${c.suggestion ? " sens" : ""}" title="${esc((c.samples || []).map((v) => v == null ? "NULL" : v).join(" | "))}"><b class="mono">${esc(c.name)}</b> <span class="muted">${esc(c.sql_type)}</span>` +
+      `<div class="smp">${(c.samples || []).slice(0, 3).map((v) => v == null ? "NULL" : esc(v)).join(" · ")}</div>${c.suggestion ? `<div class="smp">🛡 ${esc(c.suggestion.reason)}</div>` : ""}</div>`).join("") + "</div></td></tr>" : "";
+    return main + det;
+  }).join("") + "</tbody>";
+  const n = pf.filter((e) => e.on).length;
+  $("btnLoad").textContent = splitEach() ? `Load ${n} file(s) into ${n} table(s)` : "Load into table";
+}
+$("pf").addEventListener("input", (e) => {
+  const row = e.target.closest("[data-i]"), f = e.target.dataset.f; if (!row || !f) return;
+  const it = pf[+row.dataset.i];
+  if (f === "table") it.table = e.target.value.trim();
+  if (f === "on") { it.on = e.target.checked; renderPf(); }
+});
+$("pf").addEventListener("click", (e) => {
+  const a = e.target.closest("[data-open]"); if (!a) return;
+  const it = pf[+a.dataset.open]; it.open = !it.open; renderPf();
+});
+async function stageOne(e) {   // each file gets its own staged upload: the worker removes an upload after its load succeeded
+  if (e.upload) return e.upload;
+  const fd = new FormData(); fd.append("files", e.file);
+  const up = await api("upload", { method: "POST", body: fd });
+  e.upload = { upload_id: up.upload_id, files: up.files.map((f) => f.name) };
+  return e.upload;
+}
+const fmtOpts = () => ({ format: $("format").value, header: tri($("header").value), delimiter: $("delim").value.replace("\\t", "\t") || null,
+  sheet: $("sheet").value.trim() || null });
+$("btnPfPreview").onclick = async () => {
+  msg($("pfErr"), ""); $("btnPfPreview").disabled = true;
+  const todo = pf.filter((e) => e.on);
+  let k = 0;
+  try {
+    for (const e of todo) {
+      $("pfStatus").textContent = `reading ${++k} of ${todo.length}: ${e.file.name}…`;
+      try {
+        await stageOne(e);
+        const d = await api("inspect", { method: "POST", headers: jsonHdr, body: JSON.stringify({ source: { kind: "upload", ...e.upload }, ...fmtOpts() }) });
+        e.cols = d.columns; e.err = "";
+      } catch (x) { e.cols = null; e.err = x.message; }
+      renderPf();
+    }
+    const bad = todo.filter((e) => e.err).length;
+    $("pfStatus").textContent = `${todo.length - bad} file(s) read` + (bad ? `, ${bad} with a problem (see the list)` : "") + ". Nothing is loaded yet.";
+  } finally { $("btnPfPreview").disabled = false; }
+};
+function checkPf() {
+  const todo = pf.filter((e) => e.on);
+  if (!todo.length) throw new Error("Tick at least one file.");
+  const seen = new Set();
+  for (const e of todo) {
+    if (!NAME_OK.test(e.table)) throw new Error(`Table name “${e.table}” (${e.file.name}): use lowercase letters, digits and _, starting with a letter.`);
+    if (seen.has(e.table)) throw new Error(`Two files would load into “${e.table}” — give one a different name.`);
+    seen.add(e.table);
+  }
+  return todo;
+}
+async function waitLoad(id) {
+  for (;;) {
+    const s = await api(`loads/${id}`);
+    $("jobLog").textContent = s.logs.map((l) => `${l.ts.slice(11, 19)}  ${l.msg}`).join("\n");
+    if (s.state === "done" || s.state === "failed") return s;
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+}
+function drawPfJobs(list) {
+  $("pfJobs").innerHTML = "<thead><tr><th>File</th><th>Table</th><th>Result</th></tr></thead><tbody>" + list.map((e) =>
+    `<tr><td class="mono">${esc(e.file.name)}</td><td class="mono">${esc(e.table)}</td><td>${e.status || '<span class="muted">waiting</span>'}</td></tr>`).join("") + "</tbody>";
+}
+async function loadEach(ws, mode) {
+  const todo = checkPf();
+  if (!ws) throw new Error("Choose or name a workspace.");
+  pfStop = false; clearTimeout(poll); jobKind = "loads"; jobT0 = Date.now();
+  todo.forEach((e) => { e.status = ""; });
+  $("jobCard").style.display = ""; $("jobTitle").textContent = `Loading ${todo.length} file(s) into ${ws}`;
+  $("bar").style.width = "3%"; $("jobLog").textContent = ""; msg($("jobMsg"), ""); $("jobNotes").innerHTML = "";
+  $("openVault").style.display = "none"; $("btnStop").style.display = ""; $("pfJobBox").style.display = "";
+  drawPfJobs(todo); $("jobCard").scrollIntoView({ behavior: "smooth" });
+  let ok = 0, bad = 0;
+  for (const [i, e] of todo.entries()) {
+    if (pfStop) { e.status = '<span class="muted">skipped (stopped)</span>'; drawPfJobs(todo); continue; }
+    $("jobPhase").textContent = `file ${i + 1} of ${todo.length}: ${e.file.name} → ${ws}.${e.table}`;
+    try {
+      e.status = "uploading…"; drawPfJobs(todo);
+      const up = await stageOne(e);
+      e.status = "loading…"; drawPfJobs(todo);
+      const r = await api("load", { method: "POST", headers: jsonHdr, body: JSON.stringify({ source: { kind: "upload", ...up },
+        workspace: ws, table: e.table, mode, add_filename: false, external: false, ...fmtOpts() }) });
+      jobId = r.job_id;
+      const s = await waitLoad(r.job_id);
+      if (s.state === "done") { e.upload = null; ok++; e.status = `<span class="st-ok">✓ ${Number(s.rows || 0).toLocaleString()} rows</span>`; }
+      else { bad++; e.status = `<span class="st-err">✗ ${esc(s.error || "failed — see the log")}</span>`; }
+    } catch (x) { bad++; e.status = `<span class="st-err">✗ ${esc(x.message)}</span>`; }
+    drawPfJobs(todo);
+    $("bar").style.width = Math.max(3, 100 * (i + 1) / todo.length) + "%";
+  }
+  jobId = null; $("btnStop").style.display = "none"; $("jobPhase").textContent = `${Math.round((Date.now() - jobT0) / 1000)} s`;
+  msg($("jobMsg"), `${ok} table(s) loaded` + (bad ? `, ${bad} failed — see the list` : "") + (pfStop ? " (stopped)" : "") + ".", bad ? "err" : "ok");
+  if (ok) $("openVault").style.display = "";
+  loadWorkspaces(); loadRecent(); document.dispatchEvent(new Event("vaultdata:changed"));
 }
 
 // ---- data folder ----
@@ -1195,10 +1358,13 @@ $("ws").onchange = () => { $("wsNew").style.display = $("ws").value === "__new" 
 ["wsNew", "table"].forEach((id) => $(id).addEventListener("input", updateName));
 function wsName() { return $("ws").value === "__new" ? $("wsNew").value.trim() : $("ws").value; }
 function updateName() {
-  const multi = src === "db" && dbWhat() === "tables";
+  const each = splitEach(), multi = (src === "db" && dbWhat() === "tables") || each;
+  if (each) $("table").value = "";
+  else if (src === "upload" && picked.length && !$("table").value) $("table").value = safeName(picked[0].name);
   $("table").disabled = multi;
-  $("table").placeholder = multi ? "named after each source table" : "e.g. orders";
-  $("fullName").textContent = (wsName() || "workspace") + "." + (multi ? "<each table>" : ($("table").value.trim() || "table"));
+  $("table").placeholder = each ? "set per file in step 2" : multi ? "named after each source table" : "e.g. orders";
+  $("fullName").textContent = (wsName() || "workspace") + "." + (each ? "<table name of each file>" : multi ? "<each table>" : ($("table").value.trim() || "table"));
+  if (!each) $("btnLoad").textContent = "Load into table";
 }
 
 // ---- S3 source (roadmap L5) ----
@@ -1294,6 +1460,13 @@ $("btnLoad").onclick = async () => {
     header: $("header").value === "" ? null : $("header").value === "true", delimiter: $("delim").value.replace("\\t", "\t") || null,
     add_filename: $("addFile").checked, sheet: $("sheet").value.trim() || null, external: src === "folder" && $("external").checked };
   $("btnLoad").disabled = true;
+  if (splitEach()) {
+    try { $("pfJobBox").style.display = ""; await loadEach(body.workspace, mode); }
+    catch (e) { msg($("err"), e.message); }
+    finally { $("btnLoad").disabled = false; }
+    return;
+  }
+  $("pfJobBox").style.display = "none";
   try {
     if (src === "db") {
       const sbody = { connection_id: $("dbConn").value, workspace: body.workspace, mode };
@@ -1358,7 +1531,7 @@ async function tick() {
   } catch (e) { msg($("jobMsg"), e.message); }
   poll = setTimeout(tick, 1000);
 }
-$("btnStop").onclick = () => jobId && api(`${jobKind}/${jobId}/stop`, { method: "POST" }).catch(() => {});
+$("btnStop").onclick = () => { pfStop = true; if (jobId) api(`${jobKind}/${jobId}/stop`, { method: "POST" }).catch(() => {}); };
 
 async function loadRecent() {
   try {
@@ -1424,6 +1597,9 @@ function sourceChanged() {
 }
 ["pattern", "url", "s3Pattern", "delim", "sheet"].forEach((id) => $(id).addEventListener("input", sourceChanged));
 ["format", "header", "s3Loc", "tableSrc", "external", "s3External"].forEach((id) => $(id).addEventListener("change", sourceChanged));
+["format", "header", "delim", "sheet"].forEach((id) => $(id).addEventListener("change", () => {
+  if (pf.some((e) => e.cols || e.err)) { pf.forEach((e) => { e.cols = null; e.err = ""; e.open = false; }); $("pfStatus").textContent = "Format settings changed — preview the columns again."; renderPf(); }
+}));
 
 async function loadTableChoices() {
   try {

@@ -12,6 +12,7 @@ Loads files into **Vault Data** tables as Parquet (roadmap L2), with an optional
 | Format detection / reading many files as one table (shared) | `core/file_source.py` (`detect_any`, `build_multi_read_expr`) |
 | Endpoints, starting/stopping/polling a load | `data-lake/server.py` |
 | The page (moved in L6: Vault → Vault Data → ⬆ Load files; `data-lake/ui/index.html` is only a redirect) | `vault/ui/index.html` (`#paneLoad`, the second `<script>` IIFE; ids prefixed `dl_`, CSS under `.dl`) |
+| Several uploads → one table per file (choice, per-file list + column preview, load one by one) | `vault/ui/index.html` (`splitEach`, `layout`, `renderPf`, `stageOne`, `loadEach`; ids `dl_splitBox`, `dl_pf*`) |
 | **Column map (L7)**: what a map may contain, how it becomes one DuckDB SELECT (cast → fill empty → protect), identifier/literal quoting, type allow-list | `data-lake/colmap.py` (`normalize_entries`, `compile_select`, `qi`, `ql`, `typed_literal`, `TYPES`) |
 | Mask / hash / redact / empty / shuffle (what each does to NULLs and short values; shuffle = row_number join on a random or seeded key) | `data-lake/colmap.py` (`compile_select`: protect branches, `sh{k}` CTEs) |
 | Guessing sensitive columns (email, Aadhaar, PAN, card, phone, SSN, names, address…) | `data-lake/colmap.py` (`suggest_protection`) |

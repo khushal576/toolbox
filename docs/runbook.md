@@ -23,7 +23,8 @@ window, ⋮ → *Uninstall Toolbox*. (Without installing: `chromium --app=http:/
 
 **Your data files (Vault → Vault Data → ⬆ Load files):** put files you want to load into **`~/toolbox-data`** (Toolbox sees it read-only;
 it can never change or delete them). Then open **Vault** → **📦 Vault Data** → *Load files* → *Data folder* → pick a file, a folder or a pattern →
-choose a workspace (default: **system**, the built-in one) and a table name → *Load*. Uploading through the page or loading from a link works too. Browse the
+choose a workspace (default: **system**, the built-in one) and a table name → *Load*. Uploading through the page or loading from a link works too;
+uploading several files lets you choose **one table per file** (check each file's columns, then load them all with one click) or all into one table. Browse the
 result under *Tables*. Another folder: set `TOOLBOX_DATA_DIR=/path/to/folder` in `.env`, then
 `docker compose up -d`.
 
