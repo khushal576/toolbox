@@ -98,11 +98,38 @@ def _to_readable(files: list[Path], fmt: str, spec: dict[str, Any], work: Path, 
             df = pd.read_excel(f, sheet_name=sheet, engine="openpyxl", nrows=limit_rows)
             df.columns = [str(c) for c in df.columns]
             dest = work / f"excel_{i}.parquet"
-            df.to_parquet(dest, index=False)
+            _to_parquet_safe(df, dest, f.name, log)
             out.append(dest)
             log("info", f"{f.name}: sheet {sheet!r} → {len(df):,} rows")
         return out, "parquet"
     return files, fmt
+
+
+def _to_parquet_safe(df: Any, dest: Path, filename: str, log: Any) -> None:
+    """`df.to_parquet(dest, index=False)`, but a column holding a genuine mix of Python types (an Excel column with
+    both numbers and text like "yes" in different cells) never aborts the whole load. pandas keeps such a column as
+    plain 'object' dtype; pyarrow then has to guess ONE Arrow type from it and raises the moment a later value
+    doesn't fit its guess (its own error names the column and says "with type object" — that's pyarrow's wording,
+    not ours). This conversion runs BEFORE the column map's casts (colmap wraps the DuckDB SELECT that reads the
+    Parquet this writes), so picking "text" for that column on the Load files page can't prevent the crash here —
+    the fallback below is what actually prevents it: the offending columns are stored as text instead, and the
+    column map can still cast them from there same as any other text column."""
+    try:
+        df.to_parquet(dest, index=False)
+        return
+    except Exception as exc:  # noqa: BLE001 - pyarrow raises several types for this (ArrowInvalid, ArrowTypeError...)
+        object_cols = [c for c in df.columns if df[c].dtype == object]
+        if not object_cols:
+            raise
+        fixed = df.copy()
+        for c in object_cols:
+            fixed[c] = fixed[c].astype("string")
+        try:
+            fixed.to_parquet(dest, index=False)
+        except Exception:
+            raise exc from None  # the original error names the real column/value — more useful than the retry's
+        log("warn", f"{filename}: stored as text (mixed values pyarrow can't store as one type): "
+                    + ", ".join(object_cols))
 
 
 def run_load(ctx: Any, spec: dict[str, Any]) -> None:

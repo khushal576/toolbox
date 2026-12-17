@@ -371,7 +371,7 @@ async def export_to_lake(request: Request, body: SaveToLakeRequest):
     tmp_dir = Path(tempfile.mkdtemp(prefix="dfs_lake_"))
     try:
         out = tmp_dir / "t.parquet"
-        await asyncio.to_thread(df.to_parquet, out, index=False)
+        fixed_cols = await asyncio.to_thread(engine.to_parquet_safe, df, out, index=False)
         t = await asyncio.to_thread(lambda: lake.write_table(
             body.workspace, body.table, [out], mode=body.mode, create_workspace_if_missing=True,
             source={"kind": "df-studio", "file": session.filename, "steps": len(session.steps)}))
@@ -381,7 +381,11 @@ async def export_to_lake(request: Request, body: SaveToLakeRequest):
         return _error(exc)
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
-    return JSONResponse({"ok": True, "table": t})
+    resp: dict[str, Any] = {"ok": True, "table": t}
+    if fixed_cols:
+        resp["warning"] = (f"Saved as text: {', '.join(fixed_cols)} — these columns mix types pyarrow can't "
+                            "store as a single number/date type. Use 'Change type → text' on them to avoid this note.")
+    return JSONResponse(resp)
 
 
 @app.post("/step")
@@ -568,7 +572,7 @@ async def export(
             )
         else:  # parquet
             comp = None if compression in ("", "none") else compression
-            await asyncio.to_thread(df.to_parquet, buf, index=index, compression=comp)
+            await asyncio.to_thread(engine.to_parquet_safe, df, buf, index=index, compression=comp)
     except Exception as exc:  # noqa: BLE001 - e.g. a multi-character CSV separator, bad compression codec
         return _error(exc)
     media_type = _EXPORT_MEDIA_TYPES[format]

@@ -179,6 +179,29 @@
     }
     #btn-export:hover, #btn-export-csv:hover, #btn-export-excel:hover { border-color: var(--accent); color: var(--accent); }
 
+    /* ── Export filter modal ──────────────────────────────────────── */
+    #export-modal-overlay {
+      display: none;
+      position: fixed; inset: 0;
+      background: rgba(20, 23, 40, 0.45);
+      align-items: center; justify-content: center;
+      z-index: 1000;
+    }
+    #export-modal {
+      background: var(--surface);
+      border-radius: 10px;
+      padding: 22px 24px;
+      width: 320px;
+      box-shadow: 0 12px 32px rgba(0,0,0,0.2);
+    }
+    #export-modal h3 { font-size: 1.05rem; margin-bottom: 6px; }
+    #export-modal p { color: var(--muted); font-size: 0.82rem; margin-bottom: 14px; line-height: 1.4; }
+    #export-modal label { display: block; font-size: 0.9rem; padding: 6px 0; cursor: pointer; }
+    #export-modal-count { color: var(--muted); font-size: 0.8rem; margin: 10px 0 4px; }
+    #export-modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; }
+    #export-modal-actions button { padding: 7px 16px; }
+    #export-modal-confirm { background: var(--accent); color: #fff; }
+
     /* ── Error banner ─────────────────────────────────────────────── */
     #error-banner {
       display: none;
@@ -617,6 +640,23 @@ list_keys:
   </div>
 </div>
 
+<!-- ── Export filter modal ─────────────────────────────────────────────── -->
+<div id="export-modal-overlay">
+  <div id="export-modal">
+    <h3>Export which rows?</h3>
+    <p>Pick the statuses to include — skip Match to keep the export down to what actually changed.</p>
+    <label><input type="checkbox" id="exp-match"> Match</label>
+    <label><input type="checkbox" id="exp-mismatch" checked> Mismatch</label>
+    <label><input type="checkbox" id="exp-equiv" checked> Equivalent</label>
+    <label><input type="checkbox" id="exp-extra" checked> Extra (left/right only)</label>
+    <div id="export-modal-count"></div>
+    <div id="export-modal-actions">
+      <button id="export-modal-cancel">Cancel</button>
+      <button id="export-modal-confirm">Export</button>
+    </div>
+  </div>
+</div>
+
 
 <script>
   // ── State ────────────────────────────────────────────────────────────
@@ -977,11 +1017,61 @@ list_keys:
     if (_lastResult) buildTable(_lastResult.records || []);
   });
 
+  // ── Export status filter modal ──────────────────────────────────────
+  // Asks which statuses to include before any export: with large results,
+  // 90%+ MATCH rows bury the handful that actually need attention.
+  function statusAllowed(status, picked) {
+    if (status === 'MATCH')      return picked.match;
+    if (status === 'MISMATCH')   return picked.mismatch;
+    if (status === 'EQUIVALENT') return picked.equiv;
+    if (status === 'EXTRA_LEFT' || status === 'EXTRA_RIGHT') return picked.extra;
+    return true; // unknown status: never silently drop it
+  }
+  function pickExportStatuses() {
+    return new Promise(resolve => {
+      const overlay = document.getElementById('export-modal-overlay');
+      const mMatch    = document.getElementById('exp-match');
+      const mMismatch = document.getElementById('exp-mismatch');
+      const mEquiv    = document.getElementById('exp-equiv');
+      const mExtra    = document.getElementById('exp-extra');
+      const countEl   = document.getElementById('export-modal-count');
+      // Default checkboxes to whatever the results table is currently showing.
+      mMatch.checked    = !document.getElementById('hide-match').checked;
+      mMismatch.checked = document.getElementById('show-mismatch').checked;
+      mEquiv.checked    = document.getElementById('show-equiv').checked;
+      mExtra.checked    = document.getElementById('show-extra').checked;
+
+      const recs = (_lastResult && _lastResult.records) || [];
+      function updateCount() {
+        const picked = { match: mMatch.checked, mismatch: mMismatch.checked, equiv: mEquiv.checked, extra: mExtra.checked };
+        const n = recs.filter(r => statusAllowed(r.status, picked)).length;
+        countEl.textContent = `${n} of ${recs.length} rows will be exported`;
+      }
+      [mMatch, mMismatch, mEquiv, mExtra].forEach(cb => cb.onchange = updateCount);
+      updateCount();
+
+      function cleanup(result) {
+        overlay.style.display = 'none';
+        document.getElementById('export-modal-confirm').onclick = null;
+        document.getElementById('export-modal-cancel').onclick  = null;
+        resolve(result);
+      }
+      document.getElementById('export-modal-confirm').onclick = () => {
+        cleanup({ match: mMatch.checked, mismatch: mMismatch.checked, equiv: mEquiv.checked, extra: mExtra.checked });
+      };
+      document.getElementById('export-modal-cancel').onclick = () => cleanup(null);
+      overlay.style.display = 'flex';
+    });
+  }
+
   // ── Export ───────────────────────────────────────────────────────────
-  document.getElementById('btn-export').addEventListener('click', () => {
+  document.getElementById('btn-export').addEventListener('click', async () => {
     if (!_lastResult) return;
+    const picked = await pickExportStatuses();
+    if (!picked) return;
+    const records = (_lastResult.records || []).filter(r => statusAllowed(r.status, picked));
     const blob = new Blob(
-      [JSON.stringify(_lastResult, null, 2)],
+      [JSON.stringify({ ..._lastResult, records }, null, 2)],
       { type: 'application/json' }
     );
     const url = URL.createObjectURL(blob);
@@ -993,10 +1083,12 @@ list_keys:
   });
 
   // ── Export CSV ───────────────────────────────────────────────────────
-  document.getElementById('btn-export-csv').addEventListener('click', () => {
+  document.getElementById('btn-export-csv').addEventListener('click', async () => {
     if (!_lastResult) return;
+    const picked = await pickExportStatuses();
+    if (!picked) return;
     const rows = [['Path', 'Left Value', 'Right Value', 'Status', 'Trace']];
-    (_lastResult.records || []).forEach(r => {
+    (_lastResult.records || []).filter(r => statusAllowed(r.status, picked)).forEach(r => {
       const traceStr = r.trace ? JSON.stringify(r.trace) : '';
       rows.push([r.path, r.left_value ?? '', r.right_value ?? '', r.status, traceStr]);
     });
@@ -1016,10 +1108,12 @@ list_keys:
   });
 
   // ── Export Excel ─────────────────────────────────────────────────────
-  document.getElementById('btn-export-excel').addEventListener('click', () => {
+  document.getElementById('btn-export-excel').addEventListener('click', async () => {
     if (!_lastResult) return;
+    const picked = await pickExportStatuses();
+    if (!picked) return;
     const rows = [['Path', 'Left Value', 'Right Value', 'Status', 'Trace']];
-    (_lastResult.records || []).forEach(r => {
+    (_lastResult.records || []).filter(r => statusAllowed(r.status, picked)).forEach(r => {
       const traceStr = r.trace ? JSON.stringify(r.trace) : '';
       rows.push([r.path, r.left_value ?? '', r.right_value ?? '', r.status, traceStr]);
     });

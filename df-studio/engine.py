@@ -311,6 +311,38 @@ def recompute(session: Session) -> pd.DataFrame:
         steps_mod.FRAMES.reset(token)
 
 
+def to_parquet_safe(df: pd.DataFrame, *args: Any, **kwargs: Any) -> list[str]:
+    """`df.to_parquet(*args, **kwargs)`, but never fails on a column pyarrow can't type.
+
+    A column left as pandas' plain 'object' dtype (not cast to a real type by any step) can hold a genuine mix of
+    Python types — e.g. "Left Value"/"Right Value" from a DataDiff export, where one row's value is a number and
+    another's is the text "yes". pyarrow infers a single Arrow type from a sample of the column and raises
+    ArrowInvalid/ArrowTypeError the moment a later value doesn't fit that guess (its own message names the column
+    and says "with type object", which is pyarrow's wording for this, not ours). 'Change type → text' on that
+    column avoids this already; this is the fallback for whichever object columns a user didn't cast, so a save
+    still succeeds instead of failing with a pyarrow-internal error. Returns the names of the columns it had to
+    force to text (empty if df.to_parquet worked on the first try)."""
+    try:
+        df.to_parquet(*args, **kwargs)
+        return []
+    except Exception as exc:  # noqa: BLE001 - pyarrow raises several types for this (ArrowInvalid, ArrowTypeError...)
+        object_cols = [c for c in df.columns if df[c].dtype == object]
+        if not object_cols:
+            raise  # not a type-inference problem we can fix this way
+        fixed = df.copy()
+        for c in object_cols:
+            fixed[c] = fixed[c].astype("string")
+        for buf in args[:1]:  # args[0] is the path/buffer; rewind a buffer before the retry
+            if hasattr(buf, "seek"):
+                buf.seek(0)
+                buf.truncate()
+        try:
+            fixed.to_parquet(*args, **kwargs)
+        except Exception:
+            raise exc from None  # the original error names the real column/value — more useful than the retry's
+        return object_cols
+
+
 def _run_step(session: Session, step_type: str, params: dict[str, Any]) -> tuple[pd.DataFrame, str, list[str]]:
     if step_type not in STEP_HANDLERS:
         raise StepError(f"Unknown step type '{step_type}'.")

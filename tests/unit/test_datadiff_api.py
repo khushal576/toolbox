@@ -25,6 +25,20 @@ ROWS_R = [{"id": 1, "amount": Decimal("1.10"), "day": dt.date(2026, 1, 2), "ref"
 client = TestClient(app)
 
 
+def test_to_json_safe_handles_nan_and_infinity():
+    """A NaN/Infinity stat (e.g. a percentage-diff dividing by zero) must not crash JSONResponse(allow_nan=False)."""
+    import math
+
+    safe = dd.to_json_safe({"pct_diff": float("nan"), "ratio": float("inf"), "neg": float("-inf"), "ok": 1.5,
+                             "nested": [float("nan"), {"x": float("inf")}]})
+    assert safe == {"pct_diff": "nan", "ratio": "inf", "neg": "-inf", "ok": 1.5,
+                     "nested": ["nan", {"x": "inf"}]}
+    import json
+
+    json.dumps(safe, allow_nan=False)  # must not raise, same as Starlette's JSONResponse.render
+    assert math.isnan(float("nan"))  # sanity: nan really is non-finite in this Python
+
+
 def test_codec_round_trips_database_values():
     v = {"a": [Decimal("1.10"), dt.datetime(2026, 1, 2, 3, 4, 5), dt.time(1, 2), dt.timedelta(seconds=90),
                uuid.UUID(int=1), b"\x01", None, True, 3, 2.5, "s", {"n": Decimal("-0.001")}]}

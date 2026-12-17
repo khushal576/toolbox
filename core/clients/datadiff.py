@@ -31,6 +31,7 @@ from __future__ import annotations
 import base64
 import datetime as dt
 import json
+import math
 import os
 import uuid
 from decimal import Decimal
@@ -90,8 +91,24 @@ def decode_value(v: Any) -> Any:
 
 
 def to_json_safe(obj: Any) -> Any:
-    """For RESULTS: anything json can't serialize becomes its string (Decimal('1.10') → '1.10')."""
-    return json.loads(json.dumps(obj, default=str))
+    """For RESULTS: anything json can't serialize becomes its string (Decimal('1.10') → '1.10').
+
+    NaN / Infinity / -Infinity survive a plain json.dumps/loads round trip unchanged: Python's json module writes
+    and reads them as non-standard literal tokens, so they never reach the `default=str` fallback above. Real JSON
+    has no such values, and Starlette's JSONResponse enforces that (`allow_nan=False`) -- without this second pass,
+    a NaN/inf anywhere in a DataDiff result (e.g. a percentage-diff stat dividing by zero) crashes the whole
+    response with "Out of range float values are not JSON compliant" instead of showing the result.
+    """
+    def _fix_nonfinite(x: Any) -> Any:
+        if isinstance(x, float) and not math.isfinite(x):
+            return str(x)
+        if isinstance(x, dict):
+            return {k: _fix_nonfinite(v) for k, v in x.items()}
+        if isinstance(x, list):
+            return [_fix_nonfinite(v) for v in x]
+        return x
+
+    return _fix_nonfinite(json.loads(json.dumps(obj, default=str)))
 
 
 # ---- client -----------------------------------------------------------------------------------------------------
