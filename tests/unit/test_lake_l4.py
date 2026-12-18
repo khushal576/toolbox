@@ -3,6 +3,7 @@ tables (data-lake/staging.py). Needs DuckDB + pyarrow — run inside the contain
     docker cp tests toolbox-rt-data-1:/tmp/tests && docker exec -w /tmp toolbox-rt-data-1 python -m pytest /tmp/tests/unit/test_lake_l4.py -q
 """
 
+import json
 import contextlib
 import datetime as dt
 import sqlite3
@@ -58,10 +59,18 @@ def test_import_file_and_export_round_trip(L, tmp_path):
     assert out["rows"] == 3 and duckdb.sql(f"SELECT sum(id) FROM '{out['path']}'").fetchone()[0] == 6
     out = L.export_table("staging", "people", tmp_path / "p.csv", "csv", limit=2)
     assert out["rows"] == 2 and out["path"].read_text().splitlines() == ["id,name,amount", "1,a,1.5", "2,b,2.5"]
+    out = L.export_table("staging", "people", tmp_path / "p.json", "json")
+    assert json.loads(out["path"].read_text()) == [{"id": 1, "name": "a", "amount": 1.5}, {"id": 2, "name": "b", "amount": 2.5},
+                                                  {"id": 3, "name": "c", "amount": None}]
     assert [w["name"] for w in L.catalog()] == ["staging", "system"] and L.catalog()[0]["tables"][0]["row_count"] == 3  # `system` is built in (L6)
     with pytest.raises(L.ScopeError):
         L.ScopedLake("t", "read").import_file("staging", "x", csv)
     assert L.ScopedLake("t", "read").export_table("staging", "people", tmp_path / "r.parquet")["rows"] == 3
+    commas = tmp_path / "commas.csv"
+    commas.write_text('id,name\n1,"Smith, John"\n2," lead, space"\n')
+    L.import_file("staging", "commas", commas)
+    out = L.export_table("staging", "commas", tmp_path / "c.json", "json")
+    assert [r["name"] for r in json.loads(out["path"].read_text())] == ["Smith, John", " lead, space"]
 
 
 def test_staging_helpers(tmp_path):

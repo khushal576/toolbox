@@ -186,20 +186,22 @@ DEFAULT_PREVIEW_MAX_ROWS = 2000
 
 
 @app.get("/datasets/{secret_id}/preview")
-async def preview_dataset(secret_id: str, max_rows: int = DEFAULT_PREVIEW_MAX_ROWS) -> JSONResponse:
+async def preview_dataset(secret_id: str, max_rows: int = DEFAULT_PREVIEW_MAX_ROWS, format: str = "csv") -> JSONResponse:
     """For DataDiff Pro's "Load from Vault" button — the ONE place a
     vault dataset is allowed to flow into a browser textarea, and only
     up to max_rows. Anything bigger is refused outright (400), not
     truncated silently — see core.vault.preview_dataset_as_csv's own
     docstring for why the row-count check always runs before any row
     data is read."""
+    if format not in ("csv", "json"):
+        raise HTTPException(400, "format must be csv or json")
     try:
-        csv_text, row_count = await asyncio.to_thread(vault.preview_dataset_as_csv, secret_id, max_rows)
+        text, row_count = await asyncio.to_thread(vault.preview_dataset_as_csv, secret_id, max_rows, format)
     except vault.SecretNotFound as exc:
         raise HTTPException(404, "No such saved dataset") from exc
     except vault.DatasetTooLargeForPreview as exc:
         raise HTTPException(400, str(exc)) from exc
-    return JSONResponse({"ok": True, "csv": csv_text, "row_count": row_count})
+    return JSONResponse({"ok": True, format: text, "row_count": row_count})
 
 
 @app.delete("/secrets/{secret_id}")
@@ -316,6 +318,17 @@ async def data_catalog() -> JSONResponse:
 async def data_table_csv(ws: str, name: str, max_rows: int = DEFAULT_PREVIEW_MAX_ROWS) -> JSONResponse:
     """For DataDiff Pro's "Load from Vault" (L4) — same rule as a dataset's /preview: a table with more than
     max_rows rows is refused (400), never silently cut, because a diff of a cut table would lie."""
+    return await _data_table_text(ws, name, max_rows, "csv")
+
+
+@app.get("/data/tables/{ws}/{name}/json")
+async def data_table_json(ws: str, name: str, max_rows: int = DEFAULT_PREVIEW_MAX_ROWS) -> JSONResponse:
+    """Same as /csv but as a JSON array of row objects — what DataDiff Pro loads: no delimiter to guess, so values
+    with commas, quotes, line breaks or leading spaces arrive exactly as stored."""
+    return await _data_table_text(ws, name, max_rows, "json")
+
+
+async def _data_table_text(ws: str, name: str, max_rows: int, fmt: str) -> JSONResponse:
     from core import lake
 
     t = await asyncio.to_thread(_lake_call, lake.get_table, ws, name)
@@ -324,10 +337,10 @@ async def data_table_csv(ws: str, name: str, max_rows: int = DEFAULT_PREVIEW_MAX
                                  f"{max_rows:,}. Make a smaller table first (Vault Data → SQL: CREATE TABLE ws.t AS "
                                  f"SELECT … WHERE …).")
     with tempfile.TemporaryDirectory(prefix="vault_csv_") as tmp:
-        dest = Path(tmp) / "t.csv"
-        info = await asyncio.to_thread(_lake_call, lake.export_table, ws, name, dest, "csv")
+        dest = Path(tmp) / f"t.{fmt}"
+        info = await asyncio.to_thread(_lake_call, lake.export_table, ws, name, dest, fmt)
         text = dest.read_text(encoding="utf-8")
-    return JSONResponse({"ok": True, "csv": text, "row_count": info["rows"], "table": t["full_name"]})
+    return JSONResponse({"ok": True, fmt: text, "row_count": info["rows"], "table": t["full_name"]})
 
 
 @app.get("/data/tables/{ws}/{name}/profile")

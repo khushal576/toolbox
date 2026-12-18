@@ -1194,13 +1194,14 @@ list_keys:
     showVaultLoadError(null);
     try {
       const url = id.startsWith('lake:')
-        ? `/tools/vault/data/tables/${id.slice(5).split('.').map(encodeURIComponent).join('/')}/csv`
-        : `/tools/vault/datasets/${encodeURIComponent(id)}/preview`;
+        ? `/tools/vault/data/tables/${id.slice(5).split('.').map(encodeURIComponent).join('/')}/json`
+        : `/tools/vault/datasets/${encodeURIComponent(id)}/preview?format=json`;
       const res = await fetch(url);
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || 'Load from Vault failed.');
-      document.getElementById(`${side}-data`).value = data.csv;
-      document.getElementById(`${side}-format`).value = 'csv';
+      // JSON, not CSV: values with commas, quotes, line breaks or leading spaces arrive exactly as stored.
+      document.getElementById(`${side}-data`).value = data.json;
+      document.getElementById(`${side}-format`).value = 'json';
     } catch (e) {
       showVaultLoadError(e.message);
     }

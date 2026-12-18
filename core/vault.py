@@ -359,9 +359,10 @@ class DatasetTooLargeForPreview(ValueError):
         self.row_count = row_count
 
 
-def preview_dataset_as_csv(secret_id: str, max_rows: int) -> tuple[str, int]:
-    """For DataDiff Pro's "Load from Vault" button: (csv_text, row_count) IF the dataset has at most max_rows rows,
-    DatasetTooLargeForPreview otherwise. The row count is checked before any row data is read."""
+def preview_dataset_as_csv(secret_id: str, max_rows: int, fmt: str = "csv") -> tuple[str, int]:
+    """For DataDiff Pro's "Load from Vault" button: (text, row_count) IF the dataset has at most max_rows rows,
+    DatasetTooLargeForPreview otherwise. The row count is checked before any row data is read. fmt "json" gives a
+    JSON array of row objects (one per line) instead of CSV — exact values, no delimiter to guess."""
     import csv
     import io
 
@@ -379,6 +380,10 @@ def preview_dataset_as_csv(secret_id: str, max_rows: int) -> tuple[str, int]:
                 raise DatasetTooLargeForPreview(row_count, max_rows)
             result = con.execute(f"SELECT * FROM {source}")
             columns = [d[0] for d in result.description]
+            if fmt == "json":
+                import json
+                rows = [json.dumps(dict(zip(columns, r)), default=str, ensure_ascii=False) for r in result.fetchall()]
+                return "[\n" + ",\n".join(rows) + "\n]\n", row_count
             buf = io.StringIO()
             writer = csv.writer(buf)
             writer.writerow(columns)

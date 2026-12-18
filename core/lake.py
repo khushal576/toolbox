@@ -912,17 +912,18 @@ def catalog() -> list[dict[str, Any]]:
 
 
 def export_table(workspace: str, name: str, dest: Path, fmt: str = "parquet", limit: Optional[int] = None) -> dict[str, Any]:
-    """Write a table (or its first `limit` rows) to ONE local file, csv or parquet — streamed by DuckDB, never the
-    whole table in Python. Returns {path, rows, columns}. The caller owns (and deletes) the file."""
+    """Write a table (or its first `limit` rows) to ONE local file, csv, json (one array of row objects) or parquet —
+    streamed by DuckDB, never the whole table in Python. Returns {path, rows, columns}. The caller owns (and deletes)
+    the file."""
     import duckdb
 
-    if fmt not in ("parquet", "csv"):
-        raise LakeError("format must be parquet or csv")
+    if fmt not in ("parquet", "csv", "json"):
+        raise LakeError("format must be parquet, csv or json")
     expr = read_expr(workspace, name)
     dest = Path(dest)
     dest.parent.mkdir(parents=True, exist_ok=True)
     lim = f" LIMIT {int(limit)}" if limit else ""
-    opts = "FORMAT PARQUET" if fmt == "parquet" else "FORMAT CSV, HEADER"
+    opts = {"parquet": "FORMAT PARQUET", "csv": "FORMAT CSV, HEADER", "json": "FORMAT JSON, ARRAY true"}[fmt]
     t = get_table(workspace, name)
     con = duckdb.connect(":memory:")
     try:
