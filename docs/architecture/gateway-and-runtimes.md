@@ -89,7 +89,8 @@
   compose up -d` starts everything; idle runtimes go back to sleep.
 - **Runtime images (roadmap C1):** the Dockerfile has a target per manifest
   `runtime:` — `light` (187 MB), `data` (629 MB, also hosts the Vault),
-  `pgtools` (267 MB, bundled pg_dump), `ssh` (249 MB), `latex` (746 MB) —
+  `pgtools` (267 MB, bundled pg_dump), `ssh` (249 MB), `latex` (746 MB before
+  LibreOffice was added for Slide Viewer, 2026-12-19) —
   each installs only `requirements/<runtime>.txt` and runs `main.py` with
   `TOOLBOX_ROLE=runtime` + `TOOLBOX_RUNTIME`, mounting only its own plugins
   (singletons never). `full` (1.2 GB, all of it) stays the default target and

@@ -1,0 +1,17 @@
+# Plugin manifest — spec: docs/architecture/plugin-manifest.md
+schema_version: 1
+name: slide-viewer
+title: "Slide Viewer"
+description: "Open PowerPoint files (.ppt, .pptx) and OpenDocument slides (.odp): read them like a PDF, run a full-screen slideshow, download the PDF — fully offline"
+icon: "📽️"
+category: tool                    # `learn` cards stay hidden until the home page's "Show learning tools" toggle
+kind: python
+entry: slide_viewer.server:app
+runtime: latex                    # the on-demand image that also has LibreOffice (Dockerfile stage `office`)
+tier: 4                           # special image; it sleeps when idle
+state: []                         # [] = nothing kept on the server. Anything kept between requests goes to core/state (Redis / Postgres / S3), never process memory
+depends_on: []
+requires: [libreoffice, poppler]
+order: 205             # display order (built-in tools use 10–200)
+enabled_by_default: true
+resources: {cpu: 2.0, memory_mb: 1024}   # shares rt-latex with latex-pdf: compose holds the SUM of both

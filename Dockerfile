@@ -10,7 +10,7 @@
 #   data     pandas / DuckDB / DB drivers (+ Vault)       TOOLBOX_RUNTIME=data
 #   pgtools  + bundled pg_dump/pg_restore/psql            TOOLBOX_RUNTIME=pgtools
 #   ssh      paramiko (SSH & SFTP)                        TOOLBOX_RUNTIME=ssh
-#   latex    TeX Live (LaTeX → PDF)                       TOOLBOX_RUNTIME=latex
+#   latex    TeX Live + LibreOffice (LaTeX / slides → PDF) TOOLBOX_RUNTIME=latex
 #   datadiff DataDiff Pro as a shared service (roadmap D1) TOOLBOX_RUNTIME=datadiff
 # A plugin's `runtime:` in its manifest.yaml decides which image serves it; requirements/<runtime>.txt lists
 # that image's Python packages (pins identical to requirements.txt — tests/unit/test_runtimes.py).
@@ -200,6 +200,10 @@ COPY sql-practice/provision.py ./sql_practice/provision.py
 COPY sql-practice/manifest.yaml ./sql_practice/manifest.yaml
 COPY sql-practice/ui/ ./sql_practice/ui/
 
+COPY slide-viewer/server.py ./slide_viewer/server.py
+COPY slide-viewer/manifest.yaml ./slide_viewer/manifest.yaml
+COPY slide-viewer/ui/ ./slide_viewer/ui/
+
 # >>> scripts/new_tool.py adds new tools' COPY lines ABOVE this marker (roadmap P2); scripts/remove_tool.py (P3) removes them again. Keep it.
 # Plugin model + discovery (roadmap A1/A2). main.py imports it at startup and
 # builds the home page and mounts from every /app/*/manifest.yaml (whole-folder
@@ -208,7 +212,7 @@ COPY core_plugins/ ./core_plugins/
 COPY main.py .
 
 # Create empty __init__.py files so Python treats these as packages.
-RUN touch core/__init__.py api/__init__.py encode_decode/__init__.py text_editor/__init__.py subnet_calc/__init__.py dns_lookup/__init__.py curl_builder/__init__.py df_studio/__init__.py sql_studio/__init__.py schema_map/__init__.py duck_lab/__init__.py orchestrator/__init__.py orchestrator/connectors/__init__.py orchestrator/recipes/__init__.py vault/__init__.py data_syncer/__init__.py schema_copy/__init__.py data_dumper/__init__.py ssh_sftp/__init__.py latex_pdf/__init__.py data_lake/__init__.py notebook_lab/__init__.py sharepoint_lab/__init__.py mini_sheet/__init__.py ai_access/__init__.py key_store/__init__.py drop_rooms/__init__.py work_notes/__init__.py sql_practice/__init__.py
+RUN touch core/__init__.py api/__init__.py encode_decode/__init__.py text_editor/__init__.py subnet_calc/__init__.py dns_lookup/__init__.py curl_builder/__init__.py df_studio/__init__.py sql_studio/__init__.py schema_map/__init__.py duck_lab/__init__.py orchestrator/__init__.py orchestrator/connectors/__init__.py orchestrator/recipes/__init__.py vault/__init__.py data_syncer/__init__.py schema_copy/__init__.py data_dumper/__init__.py ssh_sftp/__init__.py latex_pdf/__init__.py data_lake/__init__.py notebook_lab/__init__.py sharepoint_lab/__init__.py mini_sheet/__init__.py ai_access/__init__.py key_store/__init__.py drop_rooms/__init__.py work_notes/__init__.py sql_practice/__init__.py slide_viewer/__init__.py
 
 # --- Python packages: wheelhouse + one deps stage per image ----------------------
 # wheelhouse/ (gitignored) holds pre-downloaded wheels for this exact platform/Python version — see
@@ -344,7 +348,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 FROM wheels AS deps-latex
 RUN pip install --no-cache-dir --no-index --find-links=./wheelhouse --prefix=/install -r requirements/latex.txt
 
-FROM tex AS latex
+# --- office: TeX + LibreOffice Impress, for slide-viewer/ (PowerPoint → PDF). Its own layer AFTER the TeX one, so the TeX
+# layer is never rebuilt by a change here. poppler-utils = pdftoppm (slide pictures); Carlito / Caladea replace Calibri / Cambria.
+FROM tex AS office
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends libreoffice-impress poppler-utils fontconfig \
+        fonts-crosextra-carlito fonts-crosextra-caladea fonts-liberation fonts-dejavu-core fonts-lohit-deva \
+ && rm -rf /var/lib/apt/lists/*
+
+FROM office AS latex
 COPY --from=deps-latex /install /usr/local
 COPY --from=code /app /app
 ENV TOOLBOX_ROLE=runtime TOOLBOX_RUNTIME=latex
@@ -354,7 +366,7 @@ CMD ["sh", "-c", "exec uvicorn main:app --host 0.0.0.0 --port 8080 --workers ${T
 # --- full: everything in one image (default target) --------------------------------
 # NOT run by compose (since roadmap C4). The image to `docker run` when you want every tool in ONE container
 # (then TOOLBOX_WEB_WORKERS=1, see below). The only image besides `latex` that carries TeX Live.
-FROM tex AS full
+FROM office AS full
 COPY --from=deps-full /install /usr/local
 COPY --from=pgclient /opt/pgclient /opt/pgclient
 COPY --from=code /app /app

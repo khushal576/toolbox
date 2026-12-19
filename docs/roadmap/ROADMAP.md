@@ -703,6 +703,9 @@ owner approval before H1).** All the ADR-MCP safety rules stay as they are; the 
 
 ## Handoff log
 
+- 2026-12-19 – **Slide Viewer (owner request, not a roadmap session):** new tool `slide-viewer/` opens .ppt/.pptx/.odp as slides, full-screen
+  slideshow and PDF. LibreOffice Impress + poppler live in a new Dockerfile stage `office` (after TeX) used by the `latex` runtime, so no new container;
+  `rt-latex` limits went to 2 GB / 4 CPUs (sum of its two tools). Converters run as `nobody` with an empty environment. See `slide-viewer/CLAUDE.md`.
 - 2026-12-15 – **Load files: one table per uploaded file (owner request, not a roadmap session; NOT committed):** picking 2+ files under
   *Upload files* now asks "one table per file" (default) or "all into one table" (the old behaviour). Per-file mode: step 2 lists the files
   (include tick, editable table name, "Preview all columns" → read-only columns + samples + 🛡 PII guesses per file); the Load button loads

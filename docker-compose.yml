@@ -239,8 +239,8 @@ services:
 
   rt-latex:
     <<: *tool-service
-    mem_limit: 1024m
-    cpus: 2.0
+    mem_limit: 2048m
+    cpus: 4.0
     build: {context: ., target: latex}
     image: toolbox-rt-latex
     environment: *state-env

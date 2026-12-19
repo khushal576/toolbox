@@ -14,6 +14,7 @@ LATEX = r"\documentclass{article}\begin{document}Smoke test.\end{document}"
 
 # (tool, method, path, body, expected content type)
 API_CHECKS = [
+    ("slide-viewer", "GET", "/health", None, "application/json"),   # scaffolded by scripts/new_tool.py (roadmap P2)
     ("work-notes", "GET", "/health", None, "application/json"),   # scaffolded by scripts/new_tool.py (roadmap P2)
     ("sql-practice", "GET", "/health", None, "application/json"),
     ("drop-rooms", "GET", "/health", None, "application/json"),   # scaffolded by scripts/new_tool.py (roadmap P2)

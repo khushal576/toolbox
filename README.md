@@ -71,6 +71,7 @@ server use connections saved once in the **Vault**, so you never retype credenti
 | 📝 | **Text Editor** | Notepad++-style editor for big messy text: regex, multi-cursor, validate/format JSON/XML/SQL/Python, mask sensitive data, convert formats, compare |
 | 🔐 | **Encode/Decode** | Base64, URL, Hex, HTML entities, Gzip, AES, RSA, JWT and hashes, all in the browser |
 | 📄 | **LaTeX to PDF** | Paste LaTeX (a CV, for example), compile it offline, preview and download the PDF |
+| 📽️ | **Slide Viewer** | Open PowerPoint files (.ppt, .pptx, .odp) offline: read the slides, run a full-screen slideshow, download as PDF |
 | 📥 | **Drop Rooms** | Private rooms with a key: drop text and files, every device in the room sees them; they auto-delete |
 
 ### Network and servers
