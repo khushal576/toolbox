@@ -170,6 +170,10 @@
                          transition: transform 0.2s; box-shadow: 4px 0 24px rgba(0,0,0,0.12); }
     body.in-tool.side-open #side { transform: none; }
     body.in-tool #menuBtn { display: block; }
+    body.in-tool.side-open::after { content: ""; position: fixed; inset: 0; z-index: 19; background: rgba(0,0,0,0.18); }
+    #sideClose { display: none; } #sideClose:hover { background: var(--bg); color: var(--text); }
+    body.in-tool #sideClose { display: block; }
+    @media (max-width: 760px) { #sideClose { display: block; } }
 
 
     /* ---- "Ask Claude" helper panel (roadmap H2): hidden by default, beside every tool ---- */
@@ -250,7 +254,10 @@
 </head>
 <body>
   <aside id="side">
-    <div class="brand">Tool<span>box</span></div>
+    <div class="brand" style="display:flex;align-items:center;justify-content:space-between;">
+      <div>Tool<span>box</span></div>
+      <button id="sideClose" title="Close menu (Esc)" aria-label="Close menu" style="font-size:1.1rem;line-height:1;padding:3px 8px;border-radius:6px;color:var(--muted);">✕</button>
+    </div>
     <div class="search"><input id="q" type="search" placeholder="Search tools…" autocomplete="off" /><kbd>Ctrl K</kbd></div>
     <nav id="nav"></nav>
     <div class="side-foot">
@@ -714,6 +721,8 @@
       var p = $("pane-tool-" + state.active); if (p) p.querySelector("iframe").src = "/tools/" + encodeURIComponent(state.active) + "/";
     });
     $("popBtn").addEventListener("click", function () { if (byName[state.active]) window.open("/tools/" + state.active + "/", "_blank", "noopener"); });
+    document.body.addEventListener("click", function (e) { if (e.target === document.body) document.body.classList.remove("side-open"); });
+    $("sideClose").addEventListener("click", function () { document.body.classList.remove("side-open"); });
     $("menuBtn").addEventListener("click", function () { document.body.classList.toggle("side-open"); });
     window.addEventListener("hashchange", fromHash);
 
