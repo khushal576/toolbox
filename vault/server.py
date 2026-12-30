@@ -13,6 +13,7 @@ POST /secrets directly. See vault/CLAUDE.md for the full picture.
 from __future__ import annotations
 
 import asyncio
+import json
 import shutil
 import tempfile
 import zipfile
@@ -182,7 +183,15 @@ async def reveal_secret(secret_id: str) -> JSONResponse:
     return JSONResponse({"ok": True, "data": data})
 
 
-DEFAULT_PREVIEW_MAX_ROWS = 2000
+DEFAULT_PREVIEW_MAX_ROWS = 2500
+MAX_PAGE_TEXT_BYTES = 50 * 1024 * 1024   # a few rows can still be huge (one nested document = one row)
+
+
+def _check_page_size(size: int, what: str) -> None:
+    """Same "refuse, never cut" rule as the row limit, for the size of the text sent to the page."""
+    if size > MAX_PAGE_TEXT_BYTES:
+        raise HTTPException(400, f"{what} is {size / 1048576:,.0f} MB — loading into the page is limited to "
+                                 f"{MAX_PAGE_TEXT_BYTES // 1048576} MB. Make a smaller table first (fewer rows or columns).")
 
 
 @app.get("/datasets/{secret_id}/preview")
@@ -201,6 +210,7 @@ async def preview_dataset(secret_id: str, max_rows: int = DEFAULT_PREVIEW_MAX_RO
         raise HTTPException(404, "No such saved dataset") from exc
     except vault.DatasetTooLargeForPreview as exc:
         raise HTTPException(400, str(exc)) from exc
+    _check_page_size(len(text.encode("utf-8")), "This dataset")
     return JSONResponse({"ok": True, format: text, "row_count": row_count})
 
 
@@ -339,6 +349,7 @@ async def _data_table_text(ws: str, name: str, max_rows: int, fmt: str) -> JSONR
     with tempfile.TemporaryDirectory(prefix="vault_csv_") as tmp:
         dest = Path(tmp) / f"t.{fmt}"
         info = await asyncio.to_thread(_lake_call, lake.export_table, ws, name, dest, fmt)
+        _check_page_size(dest.stat().st_size, t["full_name"])
         text = dest.read_text(encoding="utf-8")
     return JSONResponse({"ok": True, fmt: text, "row_count": info["rows"], "table": t["full_name"]})
 
@@ -425,7 +436,24 @@ async def data_table(ws: str, name: str) -> JSONResponse:
 async def data_preview(ws: str, name: str, rows: int = 50) -> JSONResponse:
     from core import lake
 
-    return JSONResponse(await asyncio.to_thread(_lake_call, lake.preview, ws, name, rows))
+    def go():
+        out = _lake_call(lake.preview, ws, name, rows)
+        out["rows"] = [[_clip_cell(v) for v in r] for r in out["rows"]]
+        return out
+
+    return JSONResponse(await asyncio.to_thread(go))
+
+
+PREVIEW_CELL_CHARS = 20_000
+
+
+def _clip_cell(v: Any) -> Any:
+    """The preview is for looking: a cell can hold a whole nested document (one JSON object of up to 100 MB loads as
+    one row), and sending that would freeze the page. The table itself keeps the full value."""
+    if not isinstance(v, (str, list, dict)):
+        return v
+    text = v if isinstance(v, str) else json.dumps(v, ensure_ascii=False, default=str)
+    return v if len(text) <= PREVIEW_CELL_CHARS else f"{text[:PREVIEW_CELL_CHARS]} … (cut here, {len(text):,} characters in total)"
 
 
 @app.patch("/data/tables/{ws}/{name}")

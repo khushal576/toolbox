@@ -4,7 +4,6 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>DataDiff Pro</title>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
   <style>
     /* ── Reset & base ─────────────────────────────────────────────── */
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -359,6 +358,22 @@
     .badge-EXTRA_LEFT { background: rgba(180,83,9,0.12);    color: #b45309; }
     .badge-EXTRA_RIGHT{ background: rgba(180,83,9,0.12);    color: #b45309; }
 
+    /* a side's name can be long: let the label wrap inside its cell */
+    .badge-EXTRA_LEFT, .badge-EXTRA_RIGHT { overflow-wrap: anywhere; }
+    .side-name {
+      width: 100%; box-sizing: border-box; margin-bottom: 8px; padding: 6px 8px; font-size: 0.85rem;
+      border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: var(--text);
+    }
+
+    /* big inputs: only the start is in the text box, the whole text is kept in memory */
+    .input-note { display: none; margin-top: 8px; padding: 8px 10px; font-size: 0.8rem; line-height: 1.5; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); }
+    .input-note.show { display: block; }
+    .input-note .warn { color: #b45309; font-weight: 600; }
+    .input-note button, .pager button { font-size: 0.78rem; padding: 3px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); cursor: pointer; }
+    .pager { display: none; align-items: center; gap: 8px; flex-wrap: wrap; margin: 10px 0; font-size: 0.82rem; color: var(--muted); }
+    .pager button:disabled { opacity: 0.45; cursor: default; }
+    .cut { color: var(--muted); font-style: italic; }
+
     /* null / undefined display */
     .null-val { color: var(--muted); font-style: italic; }
 
@@ -439,6 +454,9 @@
         <option value="env">.env</option>
       </select>
     </label>
+    <input type="text" id="left-name" class="side-name" maxlength="60" autocomplete="off"
+           placeholder="Name for this side (optional), e.g. old_system" aria-label="Name for the left side"
+           title="Shown in the results and exports instead of “Left”. Filled in for you when you load from Vault." />
     <div class="vault-load-row">
       <select id="left-vault-select"><option value="">— load from Vault —</option></select>
       <button id="left-vault-load" type="button">Load</button>
@@ -449,6 +467,7 @@ Example:
   "name": "Alice",
   "score": 95
 }'></textarea>
+    <div id="left-note" class="input-note"></div>
   </div>
 
   <!-- Right -->
@@ -463,6 +482,9 @@ Example:
         <option value="env">.env</option>
       </select>
     </label>
+    <input type="text" id="right-name" class="side-name" maxlength="60" autocomplete="off"
+           placeholder="Name for this side (optional), e.g. new_system" aria-label="Name for the right side"
+           title="Shown in the results and exports instead of “Right”. Filled in for you when you load from Vault." />
     <div class="vault-load-row">
       <select id="right-vault-select"><option value="">— load from Vault —</option></select>
       <button id="right-vault-load" type="button">Load</button>
@@ -473,6 +495,7 @@ Example:
   "name": "Alice",
   "score": "95.0"
 }'></textarea>
+    <div id="right-note" class="input-note"></div>
   </div>
 
 </div>
@@ -604,7 +627,7 @@ list_keys:
     <span class="pill-count" id="count-equiv">0</span> Equivalent
   </div>
   <div class="pill pill-extra">
-    <span class="pill-count" id="count-extra">0</span> Extra
+    <span class="pill-count" id="count-extra">0</span> Extra<span id="count-extra-sides"></span>
   </div>
 </div>
 
@@ -629,14 +652,21 @@ list_keys:
       <thead>
         <tr>
           <th style="width:28%">Path</th>
-          <th style="width:25%; border-right:2px solid var(--border)">← Left Value</th>
-          <th style="width:25%">Right Value →</th>
+          <th id="th-left" style="width:25%; border-right:2px solid var(--border)">← Left Value</th>
+          <th id="th-right" style="width:25%">Right Value →</th>
           <th style="width:11%">Status</th>
           <th id="th-trace" style="width:11%; display:none;">Trace</th>
         </tr>
       </thead>
       <tbody id="results-body"></tbody>
     </table>
+  </div>
+  <div class="pager" id="pager">
+    <button type="button" data-page="first">« First</button>
+    <button type="button" data-page="prev">‹ Previous</button>
+    <span id="pager-info"></span>
+    <button type="button" data-page="next">Next ›</button>
+    <button type="button" data-page="last">Last »</button>
   </div>
 </div>
 
@@ -661,6 +691,88 @@ list_keys:
 <script>
   // ── State ────────────────────────────────────────────────────────────
   let _lastResult = null;   // raw API response, used by Export
+
+  // ── Names of the two sides ───────────────────────────────────────────
+  // Optional, page-only (never sent to the API; status codes stay EXTRA_LEFT / EXTRA_RIGHT). _names belongs to the
+  // result on screen: taken at Compare, so loading other data afterwards can't relabel an old result.
+  let _names = { left: '', right: '' };
+  const nameInput = (side) => document.getElementById(`${side}-name`);
+  const typedNames = () => ({ left: nameInput('left').value.trim(), right: nameInput('right').value.trim() });
+  function statusLabel(status, names = _names) {
+    const side = status === 'EXTRA_LEFT' ? 'left' : status === 'EXTRA_RIGHT' ? 'right' : null;
+    return side && names[side] ? `EXTRA in ${names[side]}` : status.replace(/_/g, ' ');
+  }
+  function valueHeader(side) {
+    return _names[side] || (side === 'left' ? 'Left Value' : 'Right Value');
+  }
+  function applyNames() {
+    document.getElementById('th-left').textContent  = `← ${valueHeader('left')}`;
+    document.getElementById('th-right').textContent = `${valueHeader('right')} →`;
+    const s = (_lastResult && _lastResult.summary) || {};
+    document.getElementById('count-extra-sides').textContent = (_names.left || _names.right)
+      ? ` (${s.EXTRA_LEFT || 0} in ${_names.left || 'Left'}, ${s.EXTRA_RIGHT || 0} in ${_names.right || 'Right'})` : '';
+  }
+  ['left', 'right'].forEach((side) => nameInput(side).addEventListener('input', () => {
+    delete nameInput(side).dataset.auto;                 // typed by hand: a later Vault load keeps it
+    if (!_lastResult) return;
+    _names[side] = nameInput(side).value.trim();
+    applyNames();
+    renderPage();                                        // same rows, new labels
+  }));
+
+  // ── Big inputs ───────────────────────────────────────────────────────
+  // A text box holding megabytes freezes the page (16 MB: 3 s and 1.5 GB of memory, again on every resize). Above
+  // SHOW_LIMIT the whole text lives in _held and the box shows only its start, read-only. Always read an input with
+  // getInput(): the box alone may be just a preview.
+  const SHOW_LIMIT = 300000, SHOW_CHARS = 100000;        // characters
+  const _held = { left: null, right: null };
+  const inputBox = (side) => document.getElementById(`${side}-data`);
+  const getInput = (side) => _held[side] ?? inputBox(side).value;
+  const fmtSize  = (n) => n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.round(n / 1000)} KB`;
+  // A DataDiff export loaded as data: comparing it says nothing about the original tables.
+  const isSavedResult = (text) =>
+    /^\s*\[?\s*\{\s*"ok"\s*:\s*(true|false)\s*,\s*"summary"\s*:\s*\{/.test(text.slice(0, 2000));
+
+  function setInput(side, text) {
+    const el = inputBox(side), big = text.length > SHOW_LIMIT;
+    _held[side] = big ? text : null;
+    el.value    = big ? text.slice(0, SHOW_CHARS) : text;
+    el.readOnly = big;
+    // the browser must not bring a preview back after a reload as if it were the whole input
+    if (big) el.setAttribute('autocomplete', 'off'); else el.removeAttribute('autocomplete');
+    updateInputNote(side);
+  }
+  function updateInputNote(side) {
+    const note = document.getElementById(`${side}-note`), held = _held[side], parts = [];
+    if (held !== null) parts.push(`Large input (${fmtSize(held.length)}): only the first ${fmtSize(SHOW_CHARS)} is shown, so the page stays fast. ` +
+      'Compare uses <strong>all of it</strong>. To change it, paste or load new data. <button type="button">Clear</button>');
+    if (isSavedResult(held ?? inputBox(side).value)) parts.push('<span class="warn">This looks like a saved DataDiff result, not original data. ' +
+      'Load the original table instead, unless you really want to compare two results.</span>');
+    note.innerHTML = parts.join('<br>');
+    note.classList.toggle('show', parts.length > 0);
+    const clear = note.querySelector('button');
+    if (clear) clear.addEventListener('click', () => {
+      setInput(side, '');
+      const box = nameInput(side);
+      if (box.dataset.auto) { box.value = ''; delete box.dataset.auto; }
+    });
+  }
+  ['left', 'right'].forEach((side) => {
+    const el = inputBox(side);
+    // Catch a big paste before it reaches the box. Over a held input, a paste replaces everything.
+    el.addEventListener('paste', (e) => {
+      const text = e.clipboardData ? e.clipboardData.getData('text/plain') : '';
+      if (!text) return;
+      if (_held[side] !== null) { e.preventDefault(); setInput(side, text); return; }
+      if (text.length + el.value.length <= SHOW_LIMIT) return;      // small: the browser's own paste (keeps undo)
+      e.preventDefault();
+      setInput(side, el.value.slice(0, el.selectionStart) + text + el.value.slice(el.selectionEnd));
+    });
+    el.addEventListener('input', () => {                            // dropped or typed text that grew too big
+      if (_held[side] === null && el.value.length > SHOW_LIMIT) setInput(side, el.value);
+      else updateInputNote(side);
+    });
+  });
 
   // ── Collapsible sections ─────────────────────────────────────────────
   function setupCollapsible(toggleId, bodyId) {
@@ -712,8 +824,8 @@ list_keys:
     }
 
     const payload = {
-      left_data:        document.getElementById('left-data').value,
-      right_data:       document.getElementById('right-data').value,
+      left_data:        getInput('left'),
+      right_data:       getInput('right'),
       left_format:      document.getElementById('left-format').value,
       right_format:     document.getElementById('right-format').value,
       mapper_csv:       mapperCsv   || null,
@@ -725,11 +837,15 @@ list_keys:
       environment_yaml:        envYaml || null,
     };
 
+    const names = typedNames();
+
     // UI: loading state
     btn.disabled = true;
     spinner.style.display = 'inline-block';
     hideError();
     hideResults();
+    _lastResult = null;                                  // free the old result before the new one arrives
+    buildTable([]);
 
     try {
       // Big inputs run as a background job (roadmap D2): queued, diffed by the worker, result kept 7 days.
@@ -746,6 +862,7 @@ list_keys:
       }
 
       _lastResult = data;
+      _names = names;
       renderResults(data);
 
     } catch (err) {
@@ -809,7 +926,8 @@ list_keys:
     }
     if (data.list_strategies && data.list_strategies.length > 0) {
       parts.push('<span>List key strategies:</span> ' +
-        data.list_strategies.map(s => escHtml(s)).join(' · '));
+        data.list_strategies.slice(0, 50).map(s => clipHtml(String(s))).join(' · ') +
+        (data.list_strategies.length > 50 ? ` · … and ${data.list_strategies.length - 50} more` : ''));
     }
     if (parts.length > 0) {
       notesEl.innerHTML = parts.join(' &nbsp;|&nbsp; ');
@@ -824,13 +942,15 @@ list_keys:
     if (warnings.length > 0) {
       warnEl.innerHTML =
         `<strong>⚠ Mapping Warnings (${warnings.length})</strong>` +
-        warnings.map(w => escHtml(w)).join('\n');
+        warnings.slice(0, 100).map(w => clipHtml(String(w))).join('\n') +
+        (warnings.length > 100 ? `\n… and ${warnings.length - 100} more (all are in the JSON export)` : '');
       warnEl.style.display = 'block';
     } else {
       warnEl.style.display = 'none';
     }
 
     // Table rows
+    applyNames();
     buildTable(data.records || []);
 
     document.getElementById('results-section').style.display  = 'block';
@@ -846,23 +966,23 @@ list_keys:
     return m ? m[1] : '(root)';
   }
 
+  // ── Results table: one page of rows at a time ────────────────────────
+  // 100,000 rows at once froze the page for 9 s and took 5 GB. Only PAGE_ROWS rows are ever in the page;
+  // filters, counts and exports always work on the whole result.
+  const PAGE_ROWS = 500;
+  let _groups = [];                                      // [{key, recs, issues, matches, equiv, collapsed}] after filters
+  let _items  = [];                                      // flat list of {g, rec}; a collapsed group is one item without rec
+  let _page   = 0;
+
   function buildTable(records) {
     const hideMatch    = document.getElementById('hide-match').checked;
     const showMismatch = document.getElementById('show-mismatch').checked;
     const showEquiv    = document.getElementById('show-equiv').checked;
     const showExtra    = document.getElementById('show-extra').checked;
-    const showTrace    = document.getElementById('show-trace').checked;
     const filterText   = document.getElementById('filter-input').value.toLowerCase();
-    const colCount     = showTrace ? 5 : 4;
-
-    // Show/hide trace column header
-    document.getElementById('th-trace').style.display = showTrace ? '' : 'none';
-
-    const tbody = document.getElementById('results-body');
-    tbody.innerHTML = '';
 
     // ── Group filtered records by record key ──────────────────────────────
-    const groups = new Map(); // groupKey → [{rec, rowHtml}]
+    const groups = new Map();
     for (const rec of records) {
       const status = rec.status;
       if (status === 'MATCH'      &&  hideMatch)    continue;
@@ -871,72 +991,120 @@ list_keys:
       if ((status === 'EXTRA_LEFT' || status === 'EXTRA_RIGHT') && !showExtra) continue;
       if (filterText && !rec.path.toLowerCase().includes(filterText)) continue;
 
-      const groupKey = recordGroupKey(rec.path);
-      if (!groups.has(groupKey)) groups.set(groupKey, []);
-      groups.get(groupKey).push(rec);
+      const key = recordGroupKey(rec.path);
+      let g = groups.get(key);
+      if (!g) groups.set(key, g = { key, recs: [], issues: 0, matches: 0, equiv: 0, collapsed: false });
+      g.recs.push(rec);
+      if (status === 'MATCH') g.matches++;
+      else if (status === 'EQUIVALENT') g.equiv++;
+      else if (['MISMATCH', 'EXTRA_LEFT', 'EXTRA_RIGHT', 'KEY_MISSING'].includes(status)) g.issues++;
     }
+    _groups = [...groups.values()];
+    _page = 0;
+    listItems();
+    renderPage();
+  }
 
-    if (groups.size === 0) {
-      const tr = document.createElement('tr');
-      tr.innerHTML = `<td colspan="${colCount}" style="text-align:center; color:var(--muted); padding:24px;">
-        No records match the current filters.</td>`;
-      tbody.appendChild(tr);
+  function listItems() {
+    _items = [];
+    for (const g of _groups) {
+      if (g.collapsed) _items.push({ g, rec: null });
+      else for (const rec of g.recs) _items.push({ g, rec });
+    }
+  }
+
+  function renderPage() {
+    const showTrace = document.getElementById('show-trace').checked;
+    const colCount  = showTrace ? 5 : 4;
+    document.getElementById('th-trace').style.display = showTrace ? '' : 'none';
+
+    const tbody = document.getElementById('results-body');
+    const pages = Math.max(1, Math.ceil(_items.length / PAGE_ROWS));
+    _page = Math.min(Math.max(0, _page), pages - 1);
+    const start = _page * PAGE_ROWS, slice = _items.slice(start, start + PAGE_ROWS);
+
+    const pager = document.getElementById('pager');
+    pager.style.display = pages > 1 ? 'flex' : 'none';
+    document.getElementById('pager-info').textContent =
+      `Rows ${(start + 1).toLocaleString()}–${(start + slice.length).toLocaleString()} of ${_items.length.toLocaleString()} (page ${_page + 1} of ${pages})`;
+    pager.querySelectorAll('button').forEach((b) => {
+      b.disabled = ['first', 'prev'].includes(b.dataset.page) ? _page === 0 : _page === pages - 1;
+    });
+
+    if (!slice.length) {
+      tbody.innerHTML = `<tr><td colspan="${colCount}" style="text-align:center; color:var(--muted); padding:24px;">
+        No records match the current filters.</td></tr>`;
       return;
     }
 
-    // ── Render each group ─────────────────────────────────────────────────
-    for (const [groupKey, recs] of groups) {
-      // Count issues vs matches for the header badges
-      const issueStatuses = new Set(['MISMATCH','EXTRA_LEFT','EXTRA_RIGHT','KEY_MISSING']);
-      const issueCount = recs.filter(r => issueStatuses.has(r.status)).length;
-      const matchCount = recs.filter(r => r.status === 'MATCH').length;
-      const equivCount = recs.filter(r => r.status === 'EQUIVALENT').length;
+    const frag = document.createDocumentFragment();
+    let last = null;
+    slice.forEach(({ g, rec }, i) => {
+      if (g !== last) {
+        frag.appendChild(groupHeader(g, colCount, i === 0 && rec !== null && rec !== g.recs[0]));
+        last = g;
+      }
+      if (rec) frag.appendChild(recordRow(rec, g.key, showTrace));
+    });
+    tbody.replaceChildren(frag);
+  }
 
-      const badgeParts = [];
-      if (issueCount) badgeParts.push(`<span class="badge badge-MISMATCH">${issueCount} issue${issueCount>1?'s':''}</span>`);
-      if (equivCount) badgeParts.push(`<span class="badge badge-EQUIVALENT">${equivCount} equiv</span>`);
-      if (matchCount) badgeParts.push(`<span class="badge badge-MATCH">${matchCount} match</span>`);
-
-      // Group header row
-      const headerTr = document.createElement('tr');
-      headerTr.className = 'group-header';
-      headerTr.dataset.group = groupKey;
-      headerTr.innerHTML = `<td colspan="${colCount}">
-        <span class="group-arrow">▼</span>${escHtml(groupKey)}
+  function groupHeader(g, colCount, continued) {
+    const badgeParts = [];
+    if (g.issues)  badgeParts.push(`<span class="badge badge-MISMATCH">${g.issues} issue${g.issues > 1 ? 's' : ''}</span>`);
+    if (g.equiv)   badgeParts.push(`<span class="badge badge-EQUIVALENT">${g.equiv} equiv</span>`);
+    if (g.matches) badgeParts.push(`<span class="badge badge-MATCH">${g.matches} match</span>`);
+    const tr = document.createElement('tr');
+    tr.className = 'group-header' + (g.collapsed ? ' collapsed' : '');
+    tr.dataset.group = g.key;
+    tr.innerHTML = `<td colspan="${colCount}">
+        <span class="group-arrow">▼</span>${clipHtml(g.key)}${continued ? ' <span class="cut">(continued)</span>' : ''}
         <span style="margin-left:10px; font-weight:400;">${badgeParts.join(' ')}</span>
       </td>`;
-      headerTr.addEventListener('click', () => {
-        const isCollapsed = headerTr.classList.toggle('collapsed');
-        tbody.querySelectorAll(`tr[data-member="${CSS.escape(groupKey)}"]`)
-             .forEach(r => r.style.display = isCollapsed ? 'none' : '');
-      });
-      tbody.appendChild(headerTr);
+    tr.addEventListener('click', () => {
+      g.collapsed = !g.collapsed;
+      listItems();
+      _page = Math.floor(_items.findIndex((x) => x.g === g) / PAGE_ROWS);   // stay on the group that was clicked
+      renderPage();
+    });
+    return tr;
+  }
 
-      // Data rows
-      for (const rec of recs) {
-        const status = rec.status;
-        const tr = document.createElement('tr');
-        tr.className = rowClass(status);
-        tr.dataset.member = groupKey;
+  function recordRow(rec, groupKey, showTrace) {
+    const status = rec.status;
+    const tr = document.createElement('tr');
+    tr.className = rowClass(status);
+    tr.dataset.member = groupKey;
 
-        const fieldPath = stripGroupPrefix(rec.path, groupKey);
-        const depth = pathDepth(fieldPath);
-        const indent = depth > 0 ? `style="padding-left:${6 + depth * 14}px"` : '';
+    const fieldPath = stripGroupPrefix(rec.path, groupKey);
+    const depth = pathDepth(fieldPath);
+    const indent = depth > 0 ? `style="padding-left:${6 + depth * 14}px"` : '';
+    const traceCell = showTrace
+      ? `<td class="trace-col" style="display:table-cell">${formatTrace(rec.trace)}</td>`
+      : `<td class="trace-col" style="display:none"></td>`;
 
-        const traceCell = showTrace
-          ? `<td class="trace-col" style="display:table-cell">${formatTrace(rec.trace)}</td>`
-          : `<td class="trace-col" style="display:none"></td>`;
+    tr.innerHTML =
+      `<td class="path" ${indent}>${clipHtml(fieldPath)}</td>` +
+      `<td class="value ${valueClass(status, 'left')}" style="border-right:1px solid var(--border)">${formatValue(rec.left_value, status, 'left')}</td>` +
+      `<td class="value ${valueClass(status, 'right')}">${formatValue(rec.right_value, status, 'right')}</td>` +
+      `<td><span class="badge badge-${escHtml(status)}">${escHtml(statusLabel(status))}</span></td>` +
+      traceCell;
+    return tr;
+  }
 
-        tr.innerHTML =
-          `<td class="path" ${indent}>${escHtml(fieldPath)}</td>` +
-          `<td class="value ${valueClass(status, 'left')}" style="border-right:1px solid var(--border)">${formatValue(rec.left_value, status, 'left')}</td>` +
-          `<td class="value ${valueClass(status, 'right')}">${formatValue(rec.right_value, status, 'right')}</td>` +
-          `<td><span class="badge badge-${escHtml(status)}">${escHtml(status.replace(/_/g, ' '))}</span></td>` +
-          traceCell;
+  document.getElementById('pager').addEventListener('click', (e) => {
+    const to = e.target.dataset.page;
+    if (!to) return;
+    _page = to === 'first' ? 0 : to === 'prev' ? _page - 1 : to === 'next' ? _page + 1 : Infinity;
+    renderPage();
+    document.getElementById('results-section').scrollIntoView({ block: 'start' });
+  });
 
-        tbody.appendChild(tr);
-      }
-    }
+  // One value can be a whole nested document: show its start, the exports keep all of it.
+  const CELL_CHARS = 2000;
+  function clipHtml(text) {
+    return text.length <= CELL_CHARS ? escHtml(text)
+      : `${escHtml(text.slice(0, CELL_CHARS))} <span class="cut">… (cut here, ${text.length.toLocaleString()} characters; exports have all of it)</span>`;
   }
 
   function formatTrace(trace) {
@@ -951,7 +1119,7 @@ list_keys:
     if (trace.list_key_values) {
       const kv = Object.entries(trace.list_key_values)
         .map(([k, v]) => `${k}=${v}`).join(', ');
-      tags.push(`<span class="trace-tag">${escHtml(kv)}</span>`);
+      tags.push(`<span class="trace-tag">${clipHtml(kv)}</span>`);
     }
     return tags.length ? tags.join(' ') : '—';
   }
@@ -981,9 +1149,11 @@ list_keys:
       return '<span class="null-val">—</span>';
     }
     if (typeof val === 'object') {
-      return `<span title="${escHtml(JSON.stringify(val, null, 2))}">${escHtml(JSON.stringify(val))}</span>`;
+      const text = JSON.stringify(val);
+      return text.length > CELL_CHARS ? clipHtml(text)
+        : `<span title="${escHtml(JSON.stringify(val, null, 2))}">${escHtml(text)}</span>`;
     }
-    return escHtml(String(val));
+    return clipHtml(String(val));
   }
 
   function pathDepth(path) {
@@ -1013,8 +1183,10 @@ list_keys:
       if (_lastResult) buildTable(_lastResult.records || []);
     });
   });
+  let _filterTimer;                                      // wait until typing stops
   document.getElementById('filter-input').addEventListener('input', () => {
-    if (_lastResult) buildTable(_lastResult.records || []);
+    clearTimeout(_filterTimer);
+    _filterTimer = setTimeout(() => { if (_lastResult) buildTable(_lastResult.records || []); }, 250);
   });
 
   // ── Export status filter modal ──────────────────────────────────────
@@ -1065,64 +1237,124 @@ list_keys:
   }
 
   // ── Export ───────────────────────────────────────────────────────────
-  document.getElementById('btn-export').addEventListener('click', async () => {
-    if (!_lastResult) return;
-    const picked = await pickExportStatuses();
-    if (!picked) return;
-    const records = (_lastResult.records || []).filter(r => statusAllowed(r.status, picked));
-    const blob = new Blob(
-      [JSON.stringify({ ..._lastResult, records }, null, 2)],
-      { type: 'application/json' }
-    );
-    const url = URL.createObjectURL(blob);
+  // Always the whole result. Built in short steps so the page keeps responding; Excel is built in a worker.
+  const XLSX_URL = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+  const XLSX_MAX_ROWS = 1048576, XLSX_MAX_CELL = 32767;  // Excel's own limits
+
+  function breather() {                                  // await it in a loop: lets the page repaint every ~30 ms
+    let last = performance.now();
+    return async () => {
+      if (performance.now() - last < 30) return;
+      await new Promise((r) => setTimeout(r));
+      last = performance.now();
+    };
+  }
+  function download(parts, type, name) {
+    const url = URL.createObjectURL(new Blob(parts, { type }));
     const a   = document.createElement('a');
     a.href     = url;
-    a.download = 'datadiff-result.json';
+    a.download = name;
     a.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }
+  function onExport(id, build) {
+    const btn = document.getElementById(id), label = btn.textContent;
+    btn.addEventListener('click', async () => {
+      if (!_lastResult) return;
+      const picked = await pickExportStatuses();
+      if (!picked || !_lastResult) return;
+      const result = _lastResult, names = { ..._names };  // a compare started meanwhile must not change this file
+      btn.disabled = true;
+      btn.textContent = 'Preparing…';
+      hideError();
+      try {
+        await build(result, (result.records || []).filter(r => statusAllowed(r.status, picked)), names);
+      } catch (err) {
+        showError(`Export failed: ${err.message}`);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = label;
+      }
+    });
+  }
+  const cellText = (v) => v === null || v === undefined ? '' : typeof v === 'object' ? JSON.stringify(v) : v;
+  async function reportRows(records, names) {
+    const pause = breather();
+    const rows = [['Path', names.left || 'Left Value', names.right || 'Right Value', 'Status', 'Trace']];
+    for (const r of records) {
+      rows.push([r.path, cellText(r.left_value), cellText(r.right_value),
+                 names.left || names.right ? statusLabel(r.status, names) : r.status, r.trace ? JSON.stringify(r.trace) : '']);
+      await pause();
+    }
+    return rows;
+  }
+
+  // Same text as JSON.stringify(obj, null, 2), but long lists are written item by item.
+  async function jsonParts(obj) {
+    const pause = breather(), parts = [];
+    const nested = (v, pad) => (JSON.stringify(v, null, 2) ?? 'null').replace(/\n/g, '\n' + pad);
+    let sep = '{\n';
+    for (const [key, v] of Object.entries(obj)) {
+      if (v === undefined) continue;
+      parts.push(`${sep}  ${JSON.stringify(key)}: `);
+      sep = ',\n';
+      if (Array.isArray(v) && v.length) {
+        for (let i = 0; i < v.length; i++) {
+          parts.push((i ? ',\n    ' : '[\n    ') + nested(v[i], '    '));
+          await pause();
+        }
+        parts.push('\n  ]');
+      } else parts.push(nested(v, '  '));
+    }
+    parts.push('\n}');
+    return parts;
+  }
+  onExport('btn-export', async (result, records, names) => {
+    download(await jsonParts({ ...result, left_name: names.left || null, right_name: names.right || null, records }),
+             'application/json', 'datadiff-result.json');
   });
 
-  // ── Export CSV ───────────────────────────────────────────────────────
-  document.getElementById('btn-export-csv').addEventListener('click', async () => {
-    if (!_lastResult) return;
-    const picked = await pickExportStatuses();
-    if (!picked) return;
-    const rows = [['Path', 'Left Value', 'Right Value', 'Status', 'Trace']];
-    (_lastResult.records || []).filter(r => statusAllowed(r.status, picked)).forEach(r => {
-      const traceStr = r.trace ? JSON.stringify(r.trace) : '';
-      rows.push([r.path, r.left_value ?? '', r.right_value ?? '', r.status, traceStr]);
-    });
-    const csv = rows.map(row =>
-      row.map(cell => {
+  onExport('btn-export-csv', async (result, records, names) => {
+    const pause = breather(), parts = [];
+    for (const row of await reportRows(records, names)) {
+      parts.push((parts.length ? '\r\n' : '') + row.map(cell => {
         const s = String(cell).replace(/"/g, '""');
         return /[",\n\r]/.test(s) ? `"${s}"` : s;
-      }).join(',')
-    ).join('\r\n');
-    const blob = new Blob([csv], { type: 'text/csv' });
-    const url  = URL.createObjectURL(blob);
-    const a    = document.createElement('a');
-    a.href     = url;
-    a.download = 'datadiff-report.csv';
-    a.click();
-    URL.revokeObjectURL(url);
+      }).join(','));
+      await pause();
+    }
+    download(parts, 'text/csv', 'datadiff-report.csv');
   });
 
-  // ── Export Excel ─────────────────────────────────────────────────────
-  document.getElementById('btn-export-excel').addEventListener('click', async () => {
-    if (!_lastResult) return;
-    const picked = await pickExportStatuses();
-    if (!picked) return;
-    const rows = [['Path', 'Left Value', 'Right Value', 'Status', 'Trace']];
-    (_lastResult.records || []).filter(r => statusAllowed(r.status, picked)).forEach(r => {
-      const traceStr = r.trace ? JSON.stringify(r.trace) : '';
-      rows.push([r.path, r.left_value ?? '', r.right_value ?? '', r.status, traceStr]);
+  onExport('btn-export-excel', async (result, records, names) => {
+    if (records.length >= XLSX_MAX_ROWS)
+      throw new Error(`Excel holds at most ${XLSX_MAX_ROWS.toLocaleString()} rows and this is ${records.length.toLocaleString()}. Use CSV, or pick fewer statuses.`);
+    const rows = await reportRows(records, names);
+    let cut = 0;
+    for (const row of rows) row.forEach((c, i) => {
+      if (typeof c === 'string' && c.length > XLSX_MAX_CELL) { row[i] = c.slice(0, XLSX_MAX_CELL - 20) + ' … (cut for Excel)'; cut++; }
     });
-    const ws = XLSX.utils.aoa_to_sheet(rows);
-    // Column widths
-    ws['!cols'] = [{ wch: 50 }, { wch: 30 }, { wch: 30 }, { wch: 14 }, { wch: 30 }];
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'DataDiff Report');
-    XLSX.writeFile(wb, 'datadiff-report.xlsx');
+    const code = `onmessage = (e) => {
+      importScripts(${JSON.stringify(XLSX_URL)});
+      const ws = XLSX.utils.aoa_to_sheet(e.data);
+      ws['!cols'] = [{ wch: 50 }, { wch: 30 }, { wch: 30 }, { wch: 14 }, { wch: 30 }];
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'DataDiff Report');
+      postMessage(XLSX.write(wb, { type: 'array', bookType: 'xlsx' }));
+    };`;
+    const src = URL.createObjectURL(new Blob([code], { type: 'text/javascript' })), worker = new Worker(src);
+    try {
+      const file = await new Promise((resolve, reject) => {
+        worker.onmessage = (e) => resolve(e.data);
+        worker.onerror   = (e) => reject(new Error(`${e.message || 'the Excel library did not load'}. Excel export needs internet; CSV works without it.`));
+        worker.postMessage(rows);
+      });
+      download([file], 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'datadiff-report.xlsx');
+    } finally {
+      worker.terminate();
+      URL.revokeObjectURL(src);
+    }
+    if (cut) showError(`Excel file saved, but ${cut} value(s) were longer than Excel allows (32,767 characters) and were cut. CSV and JSON have them in full.`);
   });
 
   // ── Helpers ──────────────────────────────────────────────────────────
@@ -1155,8 +1387,8 @@ list_keys:
   // Same-origin call directly to the Vault tool's endpoint — the same
   // cross-tool pattern Schema Map's Compare feature already uses to call
   // DataDiff Pro's own /compare endpoint. Capped at the server's default
-  // (2000 rows): this is the one place a vault dataset is allowed to flow
-  // into a browser textarea at all, and only up to that cap — see
+  // (2500 rows, 50 MB): this is the one place a vault dataset is allowed to flow
+  // into the page at all, and only up to that cap (a big one is held in memory, see setInput) — see
   // vault/CLAUDE.md and core.vault.preview_dataset_as_csv for why.
   function showVaultLoadError(msg) {
     const box = document.getElementById('vault-load-err');
@@ -1200,8 +1432,14 @@ list_keys:
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || 'Load from Vault failed.');
       // JSON, not CSV: values with commas, quotes, line breaks or leading spaces arrive exactly as stored.
-      document.getElementById(`${side}-data`).value = data.json;
+      setInput(side, data.json);
       document.getElementById(`${side}-format`).value = 'json';
+      // Name the side after what was loaded, unless the owner typed a name (dataset.auto = the name came from here).
+      const box = nameInput(side);
+      if (!box.value.trim() || box.dataset.auto) {
+        box.value = (id.startsWith('lake:') ? id.slice(5) : select.selectedOptions[0].textContent).slice(0, 60);
+        box.dataset.auto = '1';
+      }
     } catch (e) {
       showVaultLoadError(e.message);
     }

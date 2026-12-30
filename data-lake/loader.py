@@ -35,7 +35,7 @@ except ImportError:  # standalone
     import colmap
     import sources
 
-from core.file_source import FORMATS, build_multi_read_expr, detect_any
+from core.file_source import FORMATS, allow_big_json, build_multi_read_expr, detect_any
 
 MEMORY_LIMIT = os.environ.get("DATA_LAKE_MEMORY_LIMIT", "1GB")   # DuckDB spills to disk above this
 PART_BYTES = os.environ.get("DATA_LAKE_PART_SIZE", "256MB")      # Parquet output is split into files of ~this size
@@ -213,6 +213,8 @@ def run_load(ctx: Any, spec: dict[str, Any]) -> None:
         con = _connect(work)
         if s3:
             lake_store.use_s3(con, src.get("location_id"), pattern)
+        else:
+            allow_big_json(con, [str(f) for f in files], fmt)
         compiled = _copy_to_parquet(ctx, con, make_select, columns, bool(spec.get("only_listed")), out_dir,
                                     csv=fmt == "csv")
         parts = sorted(out_dir.rglob("*.parquet"))
@@ -484,6 +486,7 @@ def inspect_source(spec: dict[str, Any], sample_rows: int = 5) -> dict[str, Any]
             names = [f.name for f in files]
             use = files[:1] if fmt in ("xml", "excel") else files
             use, rfmt = _to_readable(use, fmt, spec, work, quiet.log, limit_rows=INSPECT_EXCEL_ROWS)
+            allow_big_json(con, [str(f) for f in use], rfmt)
             expr = build_multi_read_expr([str(f) for f in use], rfmt, header=spec.get("header"),
                                          delimiter=spec.get("delimiter") or None)
         try:

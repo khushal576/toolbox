@@ -16,7 +16,7 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "data-lake"))
 
-from core.file_source import build_multi_read_expr, detect_any  # noqa: E402
+from core.file_source import MAX_JSON_OBJECT_BYTES, big_json_object, build_multi_read_expr, build_read_expr, detect_any  # noqa: E402
 
 
 def _tool(module):
@@ -53,6 +53,41 @@ def test_multi_read_expr_quotes_and_options():
     assert build_multi_read_expr(["/x/*.parquet"], "parquet").startswith("read_parquet(['/x/*.parquet']")
     with pytest.raises(ValueError):
         build_multi_read_expr(["a.xml"], "xml")
+
+
+def _records(n):
+    return [{"path": f"[id={i}]", "left": "a" * 80, "right": None} for i in range(n)]
+
+
+def test_one_big_json_object_gets_a_higher_limit_and_nothing_else_does(tmp_path):
+    """One object over DuckDB's 16 MB (a DataDiff export) loads; arrays of rows and JSON lines keep the default, because
+    DuckDB sizes its buffers from this number and ordinary big files would run out of memory."""
+    recs = _records(160_000)                                         # ~20 MB
+    big, pretty, packed, rows, lines, small = (tmp_path / n for n in
+                                               ("big.json", "pretty.json", "big.json.gz", "rows.json", "lines.json", "small.json"))
+    text = json.dumps({"ok": True, "records": recs})
+    big.write_text(text)
+    pretty.write_text(json.dumps({"ok": True, "records": recs}, indent=1))
+    with gzip.open(packed, "wt", compresslevel=1) as f:
+        f.write(text)
+    rows.write_text(json.dumps(recs))
+    lines.write_text("\n".join(map(json.dumps, recs)))
+    small.write_text('{"a": 1}')
+    size = big.stat().st_size
+    assert big_json_object([str(big)]) == size + 1 == big_json_object([str(packed)])
+    assert big_json_object([str(pretty)]) == pretty.stat().st_size + 1
+    assert [big_json_object([str(p)]) for p in (rows, lines, small, tmp_path / "missing.json")] == [0, 0, 0, 0]
+    assert big_json_object([str(tmp_path / "b*.json"), "s3://bucket/x.json"]) == size + 1
+    assert "maximum_object_size" not in build_read_expr(str(rows)) + build_multi_read_expr([str(lines)], "json")
+    huge = tmp_path / "huge.json"
+    with open(huge, "wb") as f:                                      # sparse file: only its size matters here
+        f.write(b'{"a": "')
+        f.truncate(MAX_JSON_OBJECT_BYTES * 2)
+    assert big_json_object([str(huge)]) == MAX_JSON_OBJECT_BYTES
+
+    duckdb = pytest.importorskip("duckdb")
+    for expr in (build_read_expr(str(big)), build_multi_read_expr([str(packed)], "json"), build_multi_read_expr([str(pretty)], "json")):
+        assert duckdb.sql(f"SELECT len(records) FROM {expr}").fetchall() == [(160_000,)]
 
 
 @pytest.fixture

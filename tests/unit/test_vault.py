@@ -196,3 +196,29 @@ def test_restore_refuses_a_damaged_backup_before_replacing_anything(v, tmp_path)
     with pytest.raises(ValueError, match="can't be decrypted"):
         v.import_backup(zp)
     assert v.get_secret(keep) == {"a": 1}
+
+
+def test_table_preview_clips_a_huge_cell():
+    """One big JSON object loads as one row with a huge cell; the preview must not send all of it to the page."""
+    pytest.importorskip("fastapi")
+    from vault import server
+
+    huge = [{"a": "x" * 50}] * 1000
+    out = server._clip_cell(huge)
+    assert isinstance(out, str) and out.startswith('[{"a": "xxx') and len(out) < server.PREVIEW_CELL_CHARS + 60
+    assert "characters in total" in out
+    for v in (5, None, True, "short", [1, 2], {"a": 1}):
+        assert server._clip_cell(v) == v
+
+
+def test_loading_into_the_page_is_limited_by_size_too():
+    """The row limit alone let one 16 MB row through; a text over the size limit is refused, never cut."""
+    pytest.importorskip("fastapi")
+    from fastapi import HTTPException
+
+    from vault import server
+
+    server._check_page_size(server.MAX_PAGE_TEXT_BYTES, "ws.t")
+    with pytest.raises(HTTPException) as e:
+        server._check_page_size(server.MAX_PAGE_TEXT_BYTES + 1, "ws.t")
+    assert e.value.status_code == 400 and "ws.t is 50 MB" in e.value.detail

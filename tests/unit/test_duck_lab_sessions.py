@@ -119,3 +119,15 @@ def test_rows_with_decimals_uuids_and_intervals_are_json_safe(eng):
                                 uuid.UUID(int=1), timedelta(hours=1)))
     assert json.loads(json.dumps(row)) == [12.5, 435, "12345678901234567.25",
                                            "00000000-0000-0000-0000-000000000001", "1:00:00"]
+
+
+def test_huge_cells_are_cut_for_the_page_only(eng):
+    """One nested document can be a single 16 MB cell: the page gets its start, small values are untouched."""
+    huge = [{"a": "x" * 50}] * 1000
+    small = [1, None, "short", {"a": 1}, [1, 2]]
+    out = eng._clip_rows([[huge, "y" * 5000, *small]])[0]
+    assert out[0].startswith('[{"a": "xxx') and "characters in total" in out[0] and len(out[0]) < eng.CELL_CHARS + 60
+    assert out[1].startswith("yyy") and "5,000 characters in total" in out[1]
+    assert out[2:] == small
+    page = eng._clip_rows([["z" * 1900] * 50 for _ in range(1000)])       # many medium cells: the page total is limited
+    assert sum(len(c) for r in page for c in r) < eng.PAGE_CHARS * 2.5

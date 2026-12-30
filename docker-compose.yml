@@ -162,6 +162,8 @@ services:
       TOOLBOX_WEB_WORKERS: ${TOOLBOX_DATA_WORKERS:-2}
       # tools here compare result sets through DataDiff's API (the shared rt-datadiff pool), like the worker does
       TOOLBOX_DATADIFF_URL: http://rt-datadiff:8080/tools/datadiff-pro
+      # Duck Lab: DuckDB memory per session before it spills / errors (wide STRING_AGG / COUNT(DISTINCT) cannot spill)
+      DUCK_LAB_MEMORY_LIMIT: ${DUCK_LAB_MEMORY_LIMIT:-2GB}
       # roadmap P1 (see rt-light): trusted custom Python plugins; choose `data` only if the plugin needs pandas / DuckDB (every runtime holds the Vault key)
       TOOLBOX_PLUGINS_DIR: /app/plugins
       TOOLBOX_TRUSTED_PLUGINS: ${TOOLBOX_TRUSTED_PLUGINS:-0}

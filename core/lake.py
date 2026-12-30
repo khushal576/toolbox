@@ -943,7 +943,7 @@ def import_file(workspace: str, name: str, path: Path, *, mode: str = "create", 
     Same modes as write_table. The caller's file is left alone."""
     import duckdb
 
-    from core.file_source import build_multi_read_expr, detect_any
+    from core.file_source import allow_big_json, build_multi_read_expr, detect_any
 
     workspace = (workspace or "").strip() or SYSTEM_WORKSPACE
     path = Path(path)
@@ -957,6 +957,7 @@ def import_file(workspace: str, name: str, path: Path, *, mode: str = "create", 
         try:
             con.execute(f"SET memory_limit = '{os.environ.get('LAKE_EXPORT_MEMORY', '512MB')}'")
             con.execute(f"SET temp_directory = '{work / 'spill'}'")
+            allow_big_json(con, [str(path)], fmt)
             con.execute(f"COPY (SELECT * FROM {build_multi_read_expr([str(path)], fmt)}) TO '{out}' (FORMAT PARQUET)")
         except duckdb.Error as exc:
             raise LakeError(f"Could not read the data: {str(exc).splitlines()[0][:300]}") from None

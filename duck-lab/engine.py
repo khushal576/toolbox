@@ -24,6 +24,7 @@ turned into JSON.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -65,7 +66,17 @@ LOCAL_SESSIONS = max(1, int(os.environ.get("DUCK_LAB_LOCAL_SESSIONS") or 8))
 # spills intermediate/materialized results to disk (temp_directory, set per
 # session below) instead of growing unbounded — this is the actual
 # mechanism that keeps a big join from crashing the container.
-MEMORY_LIMIT = "512MB"
+# Override with DUCK_LAB_MEMORY_LIMIT (e.g. 1GB, 4GB, 2048MB). Holistic aggregates
+# (STRING_AGG ... ORDER BY, COUNT(DISTINCT)) cannot spill, so wide group-bys need
+# real headroom here. It is per session, and LOCAL_SESSIONS can be open at once.
+def _memory_limit() -> str:
+    value = (os.environ.get("DUCK_LAB_MEMORY_LIMIT") or "2GB").strip().upper().replace(" ", "")
+    if not re.fullmatch(r"\d+(\.\d+)?(KB|MB|GB|TB|KIB|MIB|GIB|TIB)", value):
+        raise ValueError(f"DUCK_LAB_MEMORY_LIMIT must look like 2GB or 512MB, got {value!r}")
+    return value
+
+
+MEMORY_LIMIT = _memory_limit()
 
 DEFAULT_PAGE_SIZE = 100
 MAX_PAGE_SIZE = 1000
@@ -355,7 +366,7 @@ def preview_table(session: Session, name: str) -> dict[str, Any]:
         rows = session.con.execute(f'SELECT * FROM "{name}" LIMIT {PREVIEW_ROWS}').fetchall()
     return {
         "columns": session.tables[name].columns,
-        "rows": [_row_to_jsonable(r) for r in rows],
+        "rows": _clip_rows([_row_to_jsonable(r) for r in rows]),
     }
 
 
@@ -456,11 +467,37 @@ def fetch_page(session: Session, offset: int, limit: int) -> dict[str, Any]:
         rows = session.con.execute(f"SELECT * FROM _result LIMIT {limit} OFFSET {offset}").fetchall()
     return {
         "columns": session.result_columns or [],
-        "rows": [_row_to_jsonable(r) for r in rows],
+        "rows": _clip_rows([_row_to_jsonable(r) for r in rows]),
         "offset": offset,
         "limit": limit,
         "total_rows": session.result_total_rows,
     }
+
+
+CELL_CHARS = 2_000               # longest cell text sent to the page
+PAGE_CHARS = 4_000_000           # and roughly the most text in one page / preview
+
+
+def _clip_rows(rows: list[list]) -> list[list]:
+    """The page and the preview are for looking: one cell can be a whole nested document (16 MB seen) and drawing it
+    freezes the browser. Long cells are cut and say so; the result itself and every export keep the full values."""
+    long: list[tuple[list, int, str]] = []
+    total = 0
+    for row in rows:
+        for i, v in enumerate(row):
+            if isinstance(v, (str, list, dict)):
+                text = v if isinstance(v, str) else json.dumps(v, ensure_ascii=False, default=str)
+                total += min(len(text), CELL_CHARS)
+                if len(text) > 100:
+                    long.append((row, i, text))
+    limit = CELL_CHARS
+    while total > PAGE_CHARS and limit > 125:
+        limit //= 2
+        total = sum(min(len(text), limit) for _, _, text in long)
+    for row, i, text in long:
+        if len(text) > limit:
+            row[i] = f"{text[:limit]} … (cut here, {len(text):,} characters in total)"
+    return rows
 
 
 def _row_to_jsonable(row: tuple) -> list:

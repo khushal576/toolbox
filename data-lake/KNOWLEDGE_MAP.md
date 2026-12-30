@@ -17,6 +17,7 @@ Loads files into **Vault Data** tables as Parquet (roadmap L2), with an optional
 | Mask / hash / redact / empty / shuffle (what each does to NULLs and short values; shuffle = row_number join on a random or seeded key) | `data-lake/colmap.py` (`compile_select`: protect branches, `sh{k}` CTEs) |
 | Guessing sensitive columns (email, Aadhaar, PAN, card, phone, SSN, names, address…) | `data-lake/colmap.py` (`suggest_protection`) |
 | Counting values that don't convert (warn / strict stop), typed CSV columns read as raw text first | `data-lake/loader.py` (`_check_casts`, `_copy_to_parquet`), `core/file_source.py` (`varchar_columns`) |
+| Size limit of ONE JSON object (100 MB; raised only for such files — see the comment there before changing it) | `core/file_source.py` (`MAX_JSON_OBJECT_BYTES`, `big_json_object`, `allow_big_json`) |
 | Preview columns before loading (DESCRIBE + 5 sample rows of the first files; link = first 8 MB) | `data-lake/loader.py` (`inspect_source`), `POST /inspect` in `server.py` |
 | Saved column maps (templates, no salts/seeds), Postgres schema `data_lake`, table `colmaps` | `data-lake/colmap.py` (`save_template`, `template_columns`), `query.py` (`_SCHEMA`), `/colmaps` in `server.py` |
 | Salts / seeds travel to the worker through a short-lived Redis key, never the job args or the catalog | `data-lake/colmap.py` (`split_secrets`, `merge_secrets`), `loader.py` (`stash_secrets`, `take_columns`, `drop_secrets`) |
@@ -39,7 +40,7 @@ Loads files into **Vault Data** tables as Parquet (roadmap L2), with an optional
 | Duck Lab load / save | `duck-lab/server.py` `/load/lake`, `/export/lake`; page `refreshVaultSelect`, `btnSaveToLake` |
 | DataFrame Studio load (1 M-row limit, `DF_STUDIO_LAKE_MAX_ROWS`) / save | `df-studio/server.py` `/load/lake`, `/export/lake`; page `loadLakeTable`, `saveLakeBtn` |
 | SQL Studio full result → table / table → database | `sql-studio/server.py` `/export/lake`, `/import/lake`; page `btnExportLake`, import dialog |
-| DataDiff "Load from Vault" with tables (2000-row limit, bigger refused) | `ui/index.html` `refreshVaultDatasetSelects` → Vault `GET /data/tables/{ws}/{t}/csv` |
+| DataDiff "Load from Vault" with tables (2500-row limit, bigger refused) | `ui/index.html` `refreshVaultDatasetSelects` → Vault `GET /data/tables/{ws}/{t}/csv` |
 | A new visitor sees someone else's tool session | `core_plugins/proxy.py` `_no_cookie_jar` (the proxy client must never store cookies) |
 
 ### Vault Data extras (roadmap L5) — symptom → file

@@ -194,6 +194,7 @@ identical; a secret decrypted with the restored key).
 | `TOOLBOX_BIND` | 127.0.0.1 | Who may reach the website: `127.0.0.1` = only this computer (safe; since DR0). `0.0.0.0` = every device on your network, **with no login** — do not set it unless something else protects Toolbox |
 | `TOOLBOX_WEB_WORKERS` | 4 (1 on a small machine) | Gateway processes (1 = less memory, ~40 MB each). Raise it if many people use Toolbox at once |
 | `TOOLBOX_DATA_WORKERS` | 2 (1 on a small machine) | Processes of the data tools container |
+| `DUCK_LAB_MEMORY_LIMIT` | 2GB | Memory one Duck Lab session may use (e.g. `1GB`, `4GB`). Raise it if a query says "Out of Memory Error: failed to pin block"; it applies per open session, so keep it well under this machine's free RAM. Then `docker compose up -d rt-data` |
 | `TOOLBOX_WORKER_SCALING` | `1:3` | Min:max background-job workers |
 | `TOOLBOX_IDLE_TIMEOUT_S` | (manifests: 900) | Minutes-unused before LaTeX/SSH/pgtools/Notebook sleep, in seconds (overrides Notebook's own 30 min too) |
 | `TOOLBOX_TRUSTED_PLUGINS` | 0 (off) | Allow your own **Python** plugins in `plugins/` (`1` = on). They are trusted code with full access (database, secrets) — see `plugins/README.md` before turning it on. |

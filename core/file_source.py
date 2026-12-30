@@ -42,12 +42,77 @@ _READERS = {
 }
 
 
+# ---- one big JSON object -----------------------------------------------------------------------------------------
+# DuckDB refuses a single JSON object over 16 MB (`maximum_object_size`), e.g. a DataDiff export {"records": [...]}.
+# It also sizes its read buffers from that number (2x per thread), so a high value for EVERY file makes ordinary big
+# files (arrays of rows, JSON lines) run out of memory. Hence: raised only for a file that IS one big object.
+
+DUCKDB_JSON_OBJECT_BYTES = 16 * 1024 * 1024    # DuckDB's own default
+MAX_JSON_OBJECT_BYTES = 100 * 1024 * 1024      # the largest single object Toolbox loads
+BIG_JSON_MEMORY = "2GB"                        # parsing one 100 MB object needs ~1 GB
+
+
+def _json_object_bytes(path: str) -> int:
+    """Size of the file's one JSON object if it is over DuckDB's default (capped at MAX_JSON_OBJECT_BYTES), else 0."""
+    import gzip
+    import json
+    import os
+
+    packed = path.lower().endswith(".gz")
+    try:
+        size = os.path.getsize(path)
+        if not packed and size <= DUCKDB_JSON_OBJECT_BYTES:
+            return 0
+        with (gzip.open if packed else open)(path, "rb") as f:
+            first = f.readline(DUCKDB_JSON_OBJECT_BYTES + 1)
+            start = first.strip(b"\xef\xbb\xbf \t\r\n")
+            if start and not start.startswith(b"{"):
+                return 0                        # an array of rows: each row is its own small object
+            if start and len(first) <= DUCKDB_JSON_OBJECT_BYTES:
+                try:
+                    json.loads(first.decode("utf-8-sig"))
+                    return 0                    # JSON lines: one small object per line
+                except ValueError:
+                    pass                        # a pretty-printed object: goes on over many lines
+            if packed:
+                size = len(first)
+                while size <= MAX_JSON_OBJECT_BYTES and (chunk := f.read(1 << 20)):
+                    size += len(chunk)
+    except (OSError, EOFError):
+        return 0                                # DuckDB reports the unreadable file itself
+    return min(size + 1, MAX_JSON_OBJECT_BYTES) if size > DUCKDB_JSON_OBJECT_BYTES else 0
+
+
+def big_json_object(paths: list[str]) -> int:
+    """`maximum_object_size` these local JSON files need, 0 = DuckDB's default is enough. Globs are fine; s3:// and
+    links are not looked at."""
+    import glob
+    import os
+
+    files: list[str] = []
+    for p in map(str, paths):
+        if "://" not in p:
+            files += glob.glob(p, recursive=True) if any(c in p for c in "*?[") and not os.path.exists(p) else [p]
+    return max((_json_object_bytes(f) for f in files), default=0)
+
+
+def allow_big_json(con, paths: list[str], fmt: str) -> None:
+    """Call after `SET memory_limit` on a connection with a small limit: raises it when a big JSON object is read."""
+    if fmt == "json" and big_json_object(paths):
+        con.execute(f"SET memory_limit = '{BIG_JSON_MEMORY}'")
+
+
+def _json_opts(paths: list[str]) -> str:
+    size = big_json_object(paths)
+    return f", maximum_object_size={size}" if size else ""
+
+
 def build_read_expr(path: str) -> str:
     """Return the DuckDB table-function expression to read *path* —
     e.g. read_csv_auto('/data/x.csv'). Raises ValueError for an
     unsupported extension."""
     fmt = detect_format(path)
-    return f"{_READERS[fmt]}({_quote_literal(path)})"
+    return f"{_READERS[fmt]}({_quote_literal(path)}{_json_opts([path]) if fmt == 'json' else ''})"
 
 
 # ---- many files at once (roadmap L2: loading into Vault Data) ---------------------------------------------------
@@ -105,7 +170,7 @@ def build_multi_read_expr(paths: list[str], fmt: str, *, header: bool | None = N
             opts += ", types={" + ", ".join(f"{_quote_literal(c)}: 'VARCHAR'" for c in varchar_columns) + "}"
         return f"read_csv({files}, auto_detect=true, union_by_name=true{opts}{extra})"
     if fmt == "json":
-        return f"read_json_auto({files}, union_by_name=true{extra})"
+        return f"read_json_auto({files}, union_by_name=true{_json_opts(paths)}{extra})"
     if fmt == "parquet":
         return f"read_parquet({files}, union_by_name=true{extra})"
     raise ValueError(f"{fmt} files are converted before reading")

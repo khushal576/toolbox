@@ -24,7 +24,9 @@
 | DataDiff's own service: image `datadiff` (188 MB), `rt-datadiff` × 2 replicas behind the gateway | Dockerfile target `datadiff`, `requirements/datadiff.txt`, compose `rt-datadiff` (`deploy.replicas`) |
 | The FastAPI app object that `main.py` mounts                           | `api/app.py` (`app = FastAPI(...)`) |
 | The frontend: layout, results table, filters, export (JSON/CSV/Excel)  | `ui/index.html` (single file, no build step) |
-| "Load from Vault" (per side, size-capped at 2000 rows by default)     | `ui/index.html`'s `refreshVaultDatasetSelects()`/`loadVaultDataset()` — calls `vault/server.py`'s `GET /datasets/{id}/preview`, same-origin, no proxy |
+| "Load from Vault" (per side, size-capped at 2500 rows by default: `DEFAULT_PREVIEW_MAX_ROWS` in `vault/server.py`) | `ui/index.html`'s `refreshVaultDatasetSelects()`/`loadVaultDataset()` — calls `vault/server.py`'s `GET /datasets/{id}/preview`, same-origin, no proxy |
+| Big data in the page: inputs over 300,000 characters held in memory and only previewed, results 500 rows per page, exports in steps (Excel in a worker), the "saved DataDiff result" warning | `ui/index.html` `setInput`/`getInput`/`_held`, `isSavedResult`, `listItems`/`renderPage`, `onExport`/`reportRows`/`jsonParts` |
+| Names for the two sides (box above each input; headers, "EXTRA in <name>", exports; page-only, API codes unchanged) | `ui/index.html` `_names`, `statusLabel`, `valueHeader`, `applyNames`; filled in by `loadVaultDataset` |
 | Example equivalence-rule / list-key YAML config                        | `environments/example.yaml` |
 | Batch/large-file comparison outside the browser                        | `notebook/compare_automation.ipynb` |
 

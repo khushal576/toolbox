@@ -193,7 +193,7 @@ cached; suggested joins; chart + tree joins in headless Chromium.
   saved queries in Postgres schema `data_lake`. **L4:** every data tool lists
   tables (Vault `GET /data/catalog`) and saves to `workspace.table`
   (`lake.export_table` / `import_file`; Duck Lab, DataFrame Studio ≤ 1 M rows,
-  SQL Studio full result + import into a DB, DataDiff ≤ 2000 rows); Data Lake →
+  SQL Studio full result + import into a DB, DataDiff ≤ 2500 rows); Data Lake →
   🗄 Database stages tables from a Vault connection (`data-lake/staging.py`,
   worker job, read-only source). **Gotcha fixed in L4:** the gateway's proxy
   client must never keep cookies (`core_plugins/proxy.py` `_no_cookie_jar`) —

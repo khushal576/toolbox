@@ -703,6 +703,24 @@ owner approval before H1).** All the ADR-MCP safety rules stay as they are; the 
 
 ## Handoff log
 
+- 2026-12-30 – **No more page freezes with big data (owner request, bug fix).** Measured in headless Chrome: 16 MB in a DataDiff text box = 2.8 s freeze
+  and 1.5 GB; 100,000 result rows = 9.4 s and 4.9 GB. `ui/index.html`: inputs over 300,000 characters are held in `_held` and only previewed (read them
+  with `getInput`, never `.value`); results are paged (`PAGE_ROWS` 500), long values cut on screen only; the filter waits for typing to stop; exports run in
+  steps and Excel in a worker (its library is no longer loaded with the page); nested values export as JSON, not "[object Object]"; a saved DataDiff
+  result loaded as data gets a warning. `vault/server.py`: loading into the page also limited to 50 MB (`MAX_PAGE_TEXT_BYTES`). Duck Lab: `_clip_rows`
+  cuts long cells for page + preview (exports keep all), `escapeHtml` escapes quotes. Smoke test `test_datadiff_stays_light_with_big_data`.
+- 2026-12-30 – **Big JSON objects up to 100 MB (owner request):** DuckDB refused one JSON object over 16 MB (a DataDiff export). `core/file_source.py`
+  now sets `maximum_object_size` from the file size, **only for a file that is one big object** (`big_json_object`): a high value for every file makes
+  ordinary big files run out of memory (measured). Those loads get 2 GB (`allow_big_json`, in Data Lake load/inspect + `lake.import_file`). Vault's table
+  preview clips cells over 20,000 characters. S3 / link sources keep 16 MB. `rt-data` + `worker` rebuilt; `singletons` (SQL Studio) gets it at its next recreate.
+- 2026-12-30 – **DataDiff Pro (owner request):** "Load from Vault" limit 2000 → 2500 rows (`DEFAULT_PREVIEW_MAX_ROWS`, `vault/server.py`), and an
+  optional name per side (`_names` in `ui/index.html`): headers, "EXTRA in <name>", exports; filled in by a Vault load. Page-only: API codes stay
+  `EXTRA_LEFT` / `EXTRA_RIGHT`. Smoke test `test_datadiff_side_names`. `rt-datadiff` + `rt-data` rebuilt and running.
+- 2026-12-25 – **Duck Lab memory limit (owner request, bug fix).** `engine.MEMORY_LIMIT` was a fixed 512MB; a wide
+  `GROUP BY` with `STRING_AGG(... ORDER BY)` / `COUNT(DISTINCT)` over every column hit "failed to pin block" (those
+  aggregates cannot spill). Now env `DUCK_LAB_MEMORY_LIMIT` (default 2GB, validated `<n>MB|GB`), passed to `rt-data` in
+  `docker-compose.yml`; runbook table + duck-lab CLAUDE/KNOWLEDGE_MAP updated. Checked in the rt-data container
+  (default, override, bad value). Needs `docker compose up -d --build rt-data` to take effect.
 - 2026-12-19 – **Slide Viewer (owner request, not a roadmap session):** new tool `slide-viewer/` opens .ppt/.pptx/.odp as slides, full-screen
   slideshow and PDF. LibreOffice Impress + poppler live in a new Dockerfile stage `office` (after TeX) used by the `latex` runtime, so no new container;
   `rt-latex` limits went to 2 GB / 4 CPUs (sum of its two tools). Converters run as `nobody` with an empty environment. See `slide-viewer/CLAUDE.md`.

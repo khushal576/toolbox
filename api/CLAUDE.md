@@ -26,3 +26,8 @@ Manifest: `api/manifest.yaml` (name `datadiff-pro`). Code map: `api/KNOWLEDGE_MA
   /api/v1/jobs/{id}` and `/result`; `DELETE` cancels (a running diff can't be
   interrupted, its result is discarded). The page uses it automatically for
   > 2 MB of input; client `submit_*`/`wait`; CLI `--background`.
+
+## Big data in the page (2026-12-30)
+
+- Never read `#left-data` / `#right-data` directly: over 300,000 characters the box holds only a preview. Use `getInput(side)` / `setInput(side, text)`.
+- Never put all result rows in the page: `buildTable` filters and groups, `renderPage` draws one page (500 rows). Counts and exports use the whole result.

@@ -18,6 +18,7 @@ experience. See `duck-lab/CLAUDE.md` for the full picture.
 | If you need to change...                                          | Go to |
 |-----------------------------------------------------------------------|-------|
 | Session state, DuckDB connection setup (memory/spill config), CSV/JSON/Parquet/XML loading, query materialization, pagination, export, table preview | `duck-lab/engine.py` |
+| Long cells cut for the page and the preview (`CELL_CHARS`, `PAGE_CHARS`; exports keep full values) | `duck-lab/engine.py` `_clip_rows` |
 | API endpoints (`/upload`, `/load/vault`, `/load/lake`, `/tables`, `/table/remove`, `/preview/{name}`, `/query`, `/page`, `/export`, `/export/vault`, `/export/lake`, `/session/reset`) | `duck-lab/server.py` |
 | The frontend: upload/table list, "load from Vault" picker, preview panel, CodeMirror SQL editor + schema autocomplete, results table + pagination, query time | `duck-lab/ui/index.html` |
 | Loading a saved Vault dataset in as a new table (the consumer side of `/export/vault`) | `duck-lab/server.py`'s `/load/vault` — decrypts via `core.vault.load_dataset_file()`, moves the result into the session's own `data_dir` (not a tempfile) since `engine.load_file()` builds a LAZY view backed by that path, then loads it exactly like an upload |
@@ -54,7 +55,7 @@ experience. See `duck-lab/CLAUDE.md` for the full picture.
   `/page` just re-slices it with `LIMIT`/`OFFSET` — no recomputation of
   the join per page. `CREATE OR REPLACE` means only one `_result` exists
   per session at a time.
-- **`PRAGMA memory_limit='512MB'` + a session-scoped `temp_directory`**
+- **`PRAGMA memory_limit` (2GB default, env `DUCK_LAB_MEMORY_LIMIT`) + a session-scoped `temp_directory`**
   are set on every connection at creation (`engine._new_connection()`) —
   this is what lets DuckDB spill a big materialized result to disk
   instead of the container OOMing, not just the pagination on top of it.

@@ -58,7 +58,7 @@ pulling an unbounded dataset into it would reintroduce the exact RAM
 problem this feature exists to avoid — `GET /tools/vault/datasets/{id}/preview`
 (`core.vault.preview_dataset_as_csv()`) checks the real row count
 BEFORE reading any row data, and refuses (400) anything over
-`max_rows` (default 2000) instead of truncating silently. Only when a
+`max_rows` (default 2500), or over 50 MB of text (`MAX_PAGE_TEXT_BYTES`), instead of truncating silently. Only when a
 dataset is small enough does it actually get read and returned as CSV
 text to paste into the textarea. Anything bigger still goes through the
 orchestrator, headless, no browser involved — see
@@ -158,7 +158,7 @@ the entry's id.
 - Tools reach Data through `lake.scoped("<tool>")` with `vault: {data: none|read|write}` in their manifest.
 - **L4:** `GET /data/catalog` = every workspace → tables (rows, size, columns) — the table list in Duck Lab,
   DataFrame Studio, SQL Studio's import dialog and DataDiff (same-origin fetch, like `/secrets`). `GET
-  /data/tables/{ws}/{name}/csv?max_rows=` (default 2000) is DataDiff's loader: a bigger table is refused with a
+  /data/tables/{ws}/{name}/csv?max_rows=` (default 2500) is DataDiff's loader: a bigger table (or over 50 MB of text) is refused with a
   400, never cut (same rule as `/datasets/{id}/preview`). Tools now save new results as tables; the old datasets
   stay listed (🔒) and keep working.
 - **L5:** `GET /data/tables/{ws}/{name}/profile[?refresh=true]` (column profile, cached per table version) and

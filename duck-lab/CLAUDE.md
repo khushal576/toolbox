@@ -144,8 +144,8 @@ everywhere.
 
 ## Memory safety (why a big join doesn't crash the container)
 
-Every session's DuckDB connection gets `PRAGMA memory_limit='512MB'`
-(`engine.MEMORY_LIMIT`) and `SET temp_directory='<session dir>/spill'` at
+Every session's DuckDB connection gets `PRAGMA memory_limit='2GB'`
+(`engine.MEMORY_LIMIT`, override with env `DUCK_LAB_MEMORY_LIMIT`) and `SET temp_directory='<session dir>/spill'` at
 creation (`engine._new_connection()`). This lets DuckDB's own buffer
 manager spill the materialized `_result` (or any large intermediate join
 state) to disk once it exceeds that budget, instead of growing the

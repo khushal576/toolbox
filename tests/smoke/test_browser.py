@@ -103,6 +103,53 @@ def test_datadiff_large_input_runs_as_a_background_job(driver):
     assert driver.execute_script("return window.__sawBackground"), "the background status never showed"
 
 
+def test_datadiff_side_names(driver):
+    """Names for the two sides: used in headers, status labels and exports; blank = the old Left/Right wording;
+    filled in by a Vault load, but never over a typed name, and never onto a result already on screen."""
+    driver.get(f"{BASE_URL}/tools/datadiff-pro/")
+    js = driver.execute_script
+    compare = """
+        document.getElementById('left-data').value = JSON.stringify([{id: 1, a: 1, onlyL: 5}]);
+        document.getElementById('right-data').value = JSON.stringify([{id: 1, a: 2, onlyR: 6}]);
+        document.getElementById('results-body').innerHTML = '';
+        document.getElementById('btn-compare').click();"""
+    badges = "return [...document.querySelectorAll('#results-body tr:not(.group-header) .badge')].map(e => e.textContent).sort()"
+    heads = "return ['th-left', 'th-right'].map(i => document.getElementById(i).textContent)"
+    type_name = """const e = document.getElementById(arguments[0] + '-name'); e.value = arguments[1];
+        e.dispatchEvent(new Event('input'));"""
+
+    js(compare)
+    assert _wait(driver, "return document.querySelectorAll('#results-body .badge').length > 2")
+    assert js(badges) == ["EXTRA LEFT", "EXTRA RIGHT", "MISMATCH"] and js(heads) == ["← Left Value", "Right Value →"]
+
+    js(type_name, "left", "old <b>shop</b>")                       # typed after the compare: relabels at once, as text
+    js(type_name, "right", "new_shop")
+    assert js(badges) == ["EXTRA in new_shop", "EXTRA in old <b>shop</b>", "MISMATCH"]
+    assert js(heads) == ["← old <b>shop</b>", "new_shop →"]
+    assert js("return document.querySelector('.pill-extra').textContent.replace(/\\s+/g, ' ').trim()") == \
+        "2 Extra (1 in old <b>shop</b>, 1 in new_shop)"
+
+    js("""window.__out = []; const B = window.Blob;
+        window.Blob = function (parts, o) { window.__out.push(parts.join('')); return new B(parts, o); };
+        HTMLAnchorElement.prototype.click = function () {};
+        document.getElementById('btn-export-csv').click(); document.getElementById('export-modal-confirm').click();""")
+    assert _wait(driver, "return window.__out.length === 1")
+    csv = js("return window.__out[0]")
+    assert csv.startswith("Path,old <b>shop</b>,new_shop,Status,Trace") and "EXTRA in new_shop" in csv
+    js("document.getElementById('btn-export').click(); document.getElementById('export-modal-confirm').click();")
+    assert _wait(driver, "return window.__out.length === 2")
+    out = js("return JSON.parse(window.__out[1])")
+    assert out["right_name"] == "new_shop" and {r["status"] for r in out["records"]} == {"MISMATCH", "EXTRA_LEFT", "EXTRA_RIGHT"}
+
+    js(type_name, "left", "")                                       # Vault load (faked): fills the empty box, keeps the typed one
+    js("""window.fetch = async () => ({ok: true, json: async () => ({json: '[]'})});
+        for (const s of ['left', 'right']) { const e = document.getElementById(s + '-vault-select');
+          e.innerHTML = '<option value="lake:ws.orders">orders (3 rows)</option>'; document.getElementById(s + '-vault-load').click(); }""")
+    assert _wait(driver, "return document.getElementById('left-name').value === 'ws.orders'")
+    assert js("return document.getElementById('right-name').value") == "new_shop"
+    assert js(heads) == ["← Left Value", "new_shop →"]              # the result on screen keeps its own names
+
+
 def test_status_tab_renders(driver):
     """Roadmap E1: the Status tab fills its tables without JavaScript errors."""
     driver.get(f"{BASE_URL}/#/status")
@@ -112,3 +159,27 @@ def test_status_tab_renders(driver):
     assert len(driver.find_elements("css selector", "#stContainers tr")) >= 5
     severe = [l for l in driver.get_log("browser") if l["level"] == "SEVERE" and not any(i in l["message"] for i in IGNORE)]
     assert not severe, severe
+
+
+def test_datadiff_stays_light_with_big_data(driver):
+    """A big input is only previewed (compare still uses all of it) and results are shown one page at a time."""
+    driver.get(f"{BASE_URL}/tools/datadiff-pro/")
+    js = driver.execute_script
+    js("""
+        const rows = Array.from({length: 9000}, (_, i) => ({id: i, name: 'name-' + i, note: 'x'.repeat(40)}));
+        setInput('left', JSON.stringify(rows));
+        rows.forEach((r) => { r.name += '!'; });
+        setInput('right', JSON.stringify(rows));
+        window.__full = JSON.stringify(rows);""")
+    assert js("return inputBox('right').value.length === SHOW_CHARS && inputBox('right').readOnly && getInput('right') === window.__full")
+    assert "Compare uses all of it" in driver.find_element("id", "right-note").text
+    js("document.getElementById('btn-compare').click()")
+    assert _wait(driver, "return document.getElementById('count-mismatch').textContent === '9000'", 60)
+    rows = "return document.querySelectorAll('#results-body tr[data-member]').length"
+    assert js(rows) == 500 and "of 9,000 (page 1 of 18)" in driver.find_element("id", "pager-info").text
+    js("document.querySelector('#pager [data-page=last]').click()")
+    assert js(rows) == 500 and "page 18 of 18" in driver.find_element("id", "pager-info").text
+    js("document.querySelector('#right-note button').click()")
+    assert js("return getInput('right') === '' && !inputBox('right').readOnly")
+    js("""setInput('left', '[\\n{"ok": true, "summary": {"MATCH": 1}, "records": []}\\n]')""")
+    assert "saved DataDiff result" in driver.find_element("id", "left-note").text
