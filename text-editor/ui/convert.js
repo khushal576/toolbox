@@ -490,7 +490,7 @@ const MONO = "Consolas";
 
 export const DOCX_STYLES = {   // Word styles: the same look as DOC_CSS (sizes are half-points)
   default: {
-    document: { run: { font: "Calibri", size: 22, color: "1C2035" }, paragraph: { spacing: { after: 140, line: 276 } } },
+    document: { run: { font: "Calibri", size: 22, color: "1C2035" }, paragraph: { spacing: { after: 140, line: 276, lineRule: "auto" } } },
     heading1: { run: { font: "Calibri", size: 38, bold: true, color: "1C2035" }, paragraph: { spacing: { before: 360, after: 140 }, keepNext: true } },
     heading2: { run: { font: "Calibri", size: 30, bold: true, color: "1C2035" }, paragraph: { spacing: { before: 300, after: 120 }, keepNext: true } },
     heading3: { run: { font: "Calibri", size: 26, bold: true, color: "1C2035" }, paragraph: { spacing: { before: 240, after: 100 }, keepNext: true } },
@@ -502,7 +502,7 @@ export const DOCX_STYLES = {   // Word styles: the same look as DOC_CSS (sizes a
   // named styles, so Word users see "Code" / "Quote" in the style list, and so docxToHtml can turn them back into code / quotes
   paragraphStyles: [
     { id: "Code", name: "Code", basedOn: "Normal", quickFormat: true,
-      run: { font: MONO, size: 19 }, paragraph: { spacing: { after: 0, line: 240 }, shading: { type: "clear", fill: "F1F3F9", color: "auto" } } },
+      run: { font: MONO, size: 19 }, paragraph: { spacing: { after: 0, line: 240, lineRule: "auto" }, shading: { type: "clear", fill: "F1F3F9", color: "auto" } } },
     { id: "Quote", name: "Quote", basedOn: "Normal", quickFormat: true, run: { color: "4A5068" } },
   ],
   characterStyles: [{ id: "InlineCode", name: "Inline Code", basedOn: "DefaultParagraphFont", run: { font: MONO, size: 20, shading: { type: "clear", fill: "F1F3F9", color: "auto" } } }],
@@ -605,7 +605,7 @@ function walkDocx(D, root, textWidth) {
     if (ctx.bold) pieces = pieces.map((x) => ({ ...x, f: { ...x.f, bold: true } }));
     const p = { children: runs(pieces), ...props };
     if (ctx.right) p.alignment = D.AlignmentType.RIGHT;
-    if (ctx.cell) p.spacing = { after: 40, line: 252 };   // table cells: compact rows
+    if (ctx.cell) p.spacing = { after: 40, line: 252, lineRule: "auto" };   // table cells: compact rows
     if (ctx.first) { p.numbering = ctx.first; ctx.first = null; }
     else if (ctx.level >= 0) p.indent = { left: 400 * (ctx.level + 1) + 160 };   // a second paragraph inside a list item: lined up with its text
     if (ctx.level >= 0 && !p.heading) p.spacing = { after: 60 };   // list items sit closer together than paragraphs
@@ -686,7 +686,7 @@ function walkDocx(D, root, textWidth) {
         const right = c.classList.contains("num") || /right/i.test(c.getAttribute("align") || c.style.textAlign || "");
         container(c, { level: -1, quote: 0, sink: kids, first: null, bold: head, right, cell: true });   // header cells: bold text on a grey fill
         const span = parseInt(c.getAttribute("colspan") || "1", 10) || 1, rspan = parseInt(c.getAttribute("rowspan") || "1", 10) || 1;
-        return new D.TableCell({ children: kids.length ? kids : [new D.Paragraph({ spacing: { after: 40, line: 252 } })], columnSpan: span > 1 ? span : undefined, rowSpan: rspan > 1 ? rspan : undefined,
+        return new D.TableCell({ children: kids.length ? kids : [new D.Paragraph({ spacing: { after: 40, line: 252, lineRule: "auto" } })], columnSpan: span > 1 ? span : undefined, rowSpan: rspan > 1 ? rspan : undefined,
           width: { size: spanW((at += span) - span, span) || colWs[0], type: D.WidthType.DXA }, margins: { top: 50, bottom: 30, left: 110, right: 110 },
           shading: head ? { type: D.ShadingType.CLEAR, fill: "F1F3F9", color: "auto" } : undefined });
       }) }); });

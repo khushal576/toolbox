@@ -76,7 +76,7 @@ ever sent to it.
   `/models` in `rt-light`, and `server.py` serves `/ner/<path>` from there (path-checked, 404 with the install hint when
   missing). Re-run the script after a fresh clone, then `docker-compose up -d --force-recreate rt-light`. Speed ≈ 0.1–0.3 s
   per 1000 characters after the model has loaded (~1–3 s).
-- **Visualize** (`👁`, Ctrl+Shift+P, HTML tabs only): a live (300 ms debounce) `srcdoc` iframe beside the editor. The
+- **Visualize** (`👁`, Ctrl+Shift+P, HTML or Markdown tabs): Markdown = a tab named `.md`/`.markdown`, or an Auto tab detected as plain text that looks like Markdown (`MD_HINT`); it is rendered through convert.js (`md → html`, `htmlFull`), loaded on first use. A live (300 ms debounce) `srcdoc` iframe beside the editor. The
   sandbox is EMPTY by default; "run scripts" adds `allow-scripts` only — never `allow-same-origin` (with scripts it would
   let a pasted page reach the Toolbox origin), and there is deliberately no "open in new tab" (a blob URL would be
   same-origin). It follows the active tab; closing/opening Compare switches it off.
@@ -175,3 +175,4 @@ In an empty temp dir: `npm i codemirror@6.0.2 @codemirror/state@6 @codemirror/vi
 (1.09 MB bundle + 1.2 MB wasm). The install line above also needs `@codemirror/lang-python@6 @codemirror/lang-sql@6.10.0
 sql-formatter@15.9.0 @wasm-fmt/ruff_fmt@0.15.20`; copy `node_modules/@wasm-fmt/ruff_fmt/ruff_fmt_bg.wasm` to `ui/vendor/`
 too (and bump the `?v=` on its URL in `doFormat`).
+- **DOCX line spacing:** every `spacing.line` must carry `lineRule: "auto"` — without it LibreOffice / some viewers read 276 as an EXACT 13.8pt line and wrapped headings overlap (fixed 2026-12-23).

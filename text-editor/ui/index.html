@@ -213,7 +213,7 @@
   <button class="btn" id="btnRegex" title="Keep / remove lines matching a regex, extract matches, count (Ctrl+Shift+R)">.* Regex tools</button>
   <button class="btn" id="btnFind" title="Find / replace with regex: Ctrl+F (Ctrl+H)">🔍 Find / Replace</button>
   <button class="btn" id="btnMask" title="Find sensitive data (emails, phones, cards, keys, passwords…), review the value → mask JSON, then mask the text (Ctrl+Shift+M)">🛡 Mask</button>
-  <button class="btn" id="btnVisualize" title="Show how this HTML / CSS renders, live, next to the editor (Ctrl+Shift+P)">👁 Visualize</button>
+  <button class="btn" id="btnVisualize" title="Show how this HTML / CSS or Markdown renders, live, next to the editor (Ctrl+Shift+P)">👁 Visualize</button>
   <button class="btn" id="btnConvert" title="Convert this text (or the selection) to another format — CSV, TSV, JSON, JSON Lines, XML, YAML, or Markdown, HTML, plain text, PDF — see the result side by side, then download it (Ctrl+Shift+E)">🔄 Convert</button>
   <span class="sep"></span>
   <button class="btn" id="btnCompare" title="Split view: compare this tab with another (differences highlighted)">⇆ Compare</button>
@@ -853,21 +853,38 @@ let pvTimer, pvLast = null;
 function togglePreview() {
   if (previewing()) { $("main").classList.remove("previewing"); $("btnVisualize").classList.remove("on"); $("pvFrame").srcdoc = ""; pvLast = null; return; }
   if (merge) closeCompare();
-  if (resolvedMode(tabs[active]) !== "html") { toast("Visualize shows HTML (with its CSS) — pick HTML as the language, or paste a page."); return; }
+  if (resolvedMode(tabs[active]) !== "html" && !isMarkdown(tabs[active])) { toast("Visualize shows HTML (with its CSS) or Markdown — pick HTML as the language, open a .md file, or paste a page."); return; }
   $("main").classList.add("previewing"); $("btnVisualize").classList.add("on");
   renderPreview(true);
 }
 function previewSoon() { if (previewing()) { clearTimeout(pvTimer); pvTimer = setTimeout(() => renderPreview(false), 300); } }
-function renderPreview(force) {
+// Markdown: a tab named .md / .markdown, or a plain-text tab that looks like Markdown (a "# heading", "- item", ``` fence…
+// near the top). It is shown rendered through convert.js's Markdown → HTML page (the same look as Convert → HTML).
+const MD_HINT = /^(?:#{1,6} \S|```|[-*+] \S|\d+\. \S|> \S|\|.*\|\s*$)/m;
+function isMarkdown(t) {
+  if (/\.(md|markdown|mdown|mkd)$/i.test(t.name)) return true;
+  const m = resolvedMode(t);
+  return m === "plain" && t.mode !== "plain" && MD_HINT.test(view.state.sliceDoc(0, 4000));
+}
+let pvSeq = 0;
+async function renderPreview(force) {
   if (!previewing()) return;
-  const t = tabs[active], isHtml = resolvedMode(t) === "html", text = isHtml ? view.state.doc.toString() : "";
-  const doc = isHtml ? text : '<body style="font:14px system-ui;color:#6b7180;padding:18px">This tab is not HTML — nothing to show.</body>';
+  const t = tabs[active], isHtml = resolvedMode(t) === "html", isMd = !isHtml && isMarkdown(t);
+  const text = isHtml || isMd ? view.state.doc.toString() : "", seq = ++pvSeq;
+  let doc;
+  if (isHtml) doc = text;
+  else if (isMd) {
+    if (!conv && !await loadConv()) return;
+    if (seq !== pvSeq) return;   // a newer render started while the converter loaded
+    try { doc = conv.convert(text, "md", "html", { htmlFull: true, title: t.name }).text; }
+    catch (e) { doc = `<body style="font:14px system-ui;color:#b4232c;padding:18px">${esc(e.message || String(e))}</body>`; }
+  } else doc = '<body style="font:14px system-ui;color:#6b7180;padding:18px">This tab is not HTML or Markdown — nothing to show.</body>';
   if (!force && doc === pvLast) return;
   pvLast = doc;
   const f = $("pvFrame"), sb = $("pvScripts").checked ? "allow-scripts" : "";
   if (f.getAttribute("sandbox") !== sb) f.setAttribute("sandbox", sb);
   f.srcdoc = doc;
-  $("pvInfo").textContent = isHtml ? fmtBytes(text.length) : "";
+  $("pvInfo").textContent = isHtml ? fmtBytes(text.length) : isMd ? "Markdown · " + fmtBytes(text.length) : "";
 }
 $("btnVisualize").onclick = togglePreview;
 $("pvClose").onclick = togglePreview;
@@ -1379,7 +1396,7 @@ function convSoon() {
 async function loadConv() {   // convert.js + its libraries, fetched on first use (Convert, or opening a .docx)
   if (conv) return true;
   toast("Loading the converter…", 8000);
-  try { conv = await import("./convert.js?v=3"); }
+  try { conv = await import("./convert.js?v=4"); }
   catch (e) { toast("The converter could not load: " + e.message, 6000); return false; }
   $("toast").classList.remove("show");
   return true;
